@@ -1,0 +1,191 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+import { filterStamps, type Stamp } from "../src/book/stampBook";
+
+const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const built = ["public/catalog.json", "public/mc-assets/states.json", "public/mc-assets/atlas.png"].every((f) =>
+  fs.existsSync(path.join(web, f)),
+);
+test.skip(!built, "No built library: run npm run stamp -- import, then npm run stamp -- build");
+
+type Catalog = { stamps: { id: string; category: string; name: string }[] };
+const catalog: Catalog = built ? JSON.parse(fs.readFileSync(path.join(web, "public/catalog.json"), "utf8")) : { stamps: [] };
+const redstone = catalog.stamps.filter((s) => s.category === "redstone");
+const andGate = redstone.find((s) => s.id === "redstone-and-gate") ?? redstone[0];
+
+const count = async (page: Page) => Number((await page.locator("#hud-library-count").innerText()).replace(/\D/g, ""));
+
+/** Fails the test on any page error or console error. */
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/WebSocket|favicon/.test(m.text())) errors.push(m.text());
+  });
+  return errors;
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("e2e-cleared")) {
+      localStorage.clear();
+      sessionStorage.setItem("e2e-cleared", "1");
+    }
+  });
+});
+
+test("top level lists categories; push into one and back", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  const redstoneRow = page.locator('.hud-cat[data-tab="redstone"]');
+  await expect(redstoneRow).toBeVisible();
+  await expect(page.locator("#hud-back")).toBeHidden();
+  await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", "Search all stamps");
+
+  await redstoneRow.click();
+  await expect(page.locator("#hud-back")).toBeVisible();
+  await expect(page.locator("#hud-library-title")).toHaveText(/Redstone/i);
+  await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", /Search Redstone/i);
+  expect(await count(page)).toBe(redstone.length);
+  await expect(page.locator("#hud-library-grid .hud-thumb").first()).toBeVisible();
+
+  await page.locator("#hud-back").click();
+  await expect(page.locator("#hud-back")).toBeHidden();
+  await redstoneRow.click();
+  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("Backspace");
+  await expect(page.locator("#hud-back")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("search covers everything at the top and only the open category inside it", async ({ page }) => {
+  await page.goto("/");
+  const term = "silver";
+  const stamps = catalog.stamps as Stamp[];
+  const everywhere = filterStamps(stamps, "", term, []).length;
+  const inside = filterStamps(stamps, "redstone", term, []).length;
+  expect(everywhere).toBeGreaterThan(inside);
+
+  await page.locator("#hud-search").fill(term);
+  await expect.poll(() => count(page)).toBe(everywhere);
+
+  await page.locator("#hud-search").fill("");
+  await page.locator('.hud-cat[data-tab="redstone"]').click();
+  await page.locator("#hud-search").fill(term);
+  await expect.poll(() => count(page)).toBe(inside);
+
+  await page.locator("#hud-search").fill("zzzz-no-such-stamp");
+  await expect.poll(() => count(page)).toBe(0);
+});
+
+test("a stamp opens from the address with its lists and layers", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(`/#/redstone/${andGate.id}`);
+  await expect(page.locator("#hud-materials")).toBeVisible();
+  await expect(page.locator("#hud-materials-title")).toHaveText(andGate.name);
+  await expect(page.locator("#hud-materials-list li").first()).toBeVisible();
+  await expect(page.locator("#status")).toHaveText("", { timeout: 20_000 });
+  await expect(page.locator("#hud-slices")).toBeVisible();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("builds multiply counts; ticks persist and clear", async ({ page }) => {
+  await page.goto(`/#/redstone/${andGate.id}`);
+  const firstCount = page.locator("#hud-materials-list li .count").first();
+  await expect(firstCount).toBeVisible();
+  const one = Number((await firstCount.innerText()).replace(/\D/g, ""));
+  const tools = page.locator("#hud-list-tools");
+  await expect(tools).toContainText("1 build");
+
+  await tools.locator('[data-builds="1"]').click();
+  await expect(tools).toContainText("2 builds");
+  await expect(firstCount).toHaveText(new RegExp(`^${one * 2}`));
+
+  const rows = await page.locator("#hud-materials-list li[data-item]").count();
+  await page.locator("#hud-materials-list li").first().click();
+  await expect(page.locator("#hud-materials-list li").first()).toHaveClass(/done/);
+  await expect(tools).toContainText(`1 of ${rows} gathered`);
+
+  await page.reload();
+  await expect(page.locator("#hud-list-tools")).toContainText("2 builds");
+  await expect(page.locator("#hud-materials-list li").first()).toHaveClass(/done/);
+
+  await page.locator("#hud-list-tools [data-clear]").click();
+  await expect(page.locator("#hud-list-tools")).toContainText(`0 of ${rows} gathered`);
+  await page.locator('#hud-list-tools [data-builds="-1"]').click();
+  await expect(page.locator("#hud-list-tools")).toContainText("1 build");
+});
+
+test("settings tab lists blocks to set by hand and ticks them", async ({ page }) => {
+  const withSettings = redstone.find((s) => s.id === "redstone-brewer-chest") ?? andGate;
+  await page.goto(`/#/redstone/${withSettings.id}`);
+  await expect(page.locator("#status")).toHaveText("", { timeout: 20_000 });
+  await page.locator('[data-list="settings"]').click();
+  await expect(page.locator("#hud-settings-list")).toBeVisible();
+  const rows = page.locator("#hud-settings-list li[data-setting]");
+  await expect(rows.first()).toBeVisible();
+  const n = await rows.count();
+  await expect(page.locator('[data-list="settings"] .tab-count')).not.toHaveText("");
+  await expect(page.locator("#hud-list-tools")).toContainText(`0 of ${n} set`);
+  await rows.first().click();
+  await expect(page.locator("#hud-list-tools")).toContainText(`1 of ${n} set`);
+  await page.locator('[data-list="shopping"]').click();
+  await expect(page.locator("#hud-materials-list")).toBeVisible();
+  await expect(page.locator("#hud-settings-list")).toBeHidden();
+});
+
+test("the 3D view draws the selected stamp", async ({ page }) => {
+  const other = redstone.find((s) => s.id === "redstone-brewer-chest") ?? redstone.find((s) => s.id !== andGate.id)!;
+  const view = async (id: string) => {
+    await page.goto(`/#/redstone/${id}`);
+    await page.reload();
+    await expect(page.locator("#hud-materials-title")).toHaveText(catalog.stamps.find((s) => s.id === id)!.name);
+    await expect(page.locator("#status")).toHaveText("", { timeout: 20_000 });
+    await page.waitForTimeout(500);
+    return page.locator("#world canvas").first().screenshot();
+  };
+  const a = await view(andGate.id);
+  const b = await view(other.id);
+  const changed = await page.evaluate(
+    async ([x, y]) => {
+      const pixels = async (b64: string) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement("canvas");
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext("2d")!;
+        g.drawImage(img, 0, 0);
+        return g.getImageData(0, 0, c.width, c.height).data;
+      };
+      const [p, q] = [await pixels(x), await pixels(y)];
+      let differ = 0;
+      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 30) differ++;
+      return differ / (p.length / 4);
+    },
+    [a.toString("base64"), b.toString("base64")],
+  );
+  expect(changed).toBeGreaterThan(0.01);
+});
+
+test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }) => {
+  await page.goto("/#/redstone");
+  await expect(page.locator("#hud-back")).toBeVisible();
+  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("/");
+  await expect(page.locator("#hud-search")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#hud-search")).not.toBeFocused();
+
+  await page.keyboard.press("1");
+  await expect(page.locator(".hud-library")).toHaveClass(/collapsed/);
+  await page.keyboard.press("1");
+  await expect(page.locator(".hud-library")).not.toHaveClass(/collapsed/);
+
+  await page.keyboard.press("Backspace");
+  await expect(page.locator("#hud-back")).toBeHidden();
+});

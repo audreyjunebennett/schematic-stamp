@@ -75,3 +75,7 @@ import/*
 # machine-specific paths (copy stamp.config.example.json)
 
 stamp.config.json
+
+# Playwright
+web/test-results/
+web/playwright-report/

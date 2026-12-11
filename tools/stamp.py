@@ -7,7 +7,7 @@ One entry point for the whole pipeline: `npm run stamp -- <command>` (or `python
     import [id ...]     turn sources into library stamps (skips ones already imported; --force redoes them)
     generate [name ...] make our own circuits and brewer variants from code (in order; skips steps whose input is missing)
     build               previews -> thumbnails -> catalog and guides -> web assets (only what changed)
-    check               redstone lint and every test
+    check [--browser]   redstone lint and every test; --browser adds the Playwright tests
 
 Each step runs the existing tool script, so every tool still works on its own; see docs/pipeline.md.
 """
@@ -260,7 +260,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_check(_: argparse.Namespace) -> int:
+def cmd_check(args: argparse.Namespace) -> int:
     ok = run("redstone_lint.py", "--category", "redstone")
     print("\n$ unittest discover tools", flush=True)
     ok = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(TOOLS), "-p", "test_*.py"],
@@ -269,6 +269,9 @@ def cmd_check(_: argparse.Namespace) -> int:
     if npm:
         print("\n$ npm test --prefix web", flush=True)
         ok = subprocess.run([npm, "test", "--prefix", str(REPO / "web")], cwd=REPO).returncode == 0 and ok
+        if args.browser:
+            print("\n$ npm run e2e --prefix web", flush=True)
+            ok = subprocess.run([npm, "run", "e2e", "--prefix", str(REPO / "web")], cwd=REPO).returncode == 0 and ok
     return 0 if ok else 1
 
 
@@ -295,7 +298,9 @@ def main() -> int:
     p.add_argument("--category", help="previews and thumbnails for one category only")
     p.add_argument("--force", action="store_true", help="redo every preview and thumbnail")
     p.set_defaults(func=cmd_build)
-    sub.add_parser("check", help="redstone lint and all tests").set_defaults(func=cmd_check)
+    p = sub.add_parser("check", help="redstone lint and all tests")
+    p.add_argument("--browser", action="store_true", help="also run the Playwright browser tests (needs a built library)")
+    p.set_defaults(func=cmd_check)
     args = parser.parse_args()
     return args.func(args)
 

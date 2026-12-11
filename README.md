@@ -62,6 +62,7 @@ See `buildprint-voice/README.md` for the voice companion and the redstone bench 
 
 ```
 npm run stamp -- check         # redstone lint, Python tests, web tests
+npm run stamp -- check --browser   # plus Playwright browser tests (built library needed)
 ```
 
 Minecraft is a trademark of Mojang Synergies AB. This project is not affiliated with Mojang or Microsoft. Block textures are read from your own game jar and are never distributed.

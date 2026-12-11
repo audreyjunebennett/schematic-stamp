@@ -8,6 +8,7 @@
     "test": "node scripts/python.mjs -m unittest discover -s tools -p test_*.py && npm test --prefix web",
     "generate-guides": "node scripts/python.mjs tools/stamp.py build --only catalog",
     "export-web-assets": "node scripts/python.mjs tools/stamp.py build --only web-assets",
-    "stamp": "node scripts/python.mjs tools/stamp.py"
+    "stamp": "node scripts/python.mjs tools/stamp.py",
+    "e2e": "npm run e2e --prefix web"
   }
 }
