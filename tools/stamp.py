@@ -78,7 +78,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     jar = stamp_config.minecraft_jar()
     report(jar.is_file(), f"Minecraft client jar: {jar}", "Set minecraftJar in stamp.config.json (copy stamp.config.example.json)")
     profile = stamp_config.game_profile()
-    report(profile is not None and profile.is_dir(), f"Game profile: {profile or 'not set'}",
+    report(profile is None or profile.is_dir(), f"Game profile: {profile or 'not set (optional)'}",
            "Optional: set gameProfile to install the mod and read in-game icons")
     print("Library")
     stamps = sum(1 for _ in LIBRARY.glob("*/*/schematic.schem"))
