@@ -1,6 +1,6 @@
 param([ValidateSet('Install','Restore')][string]$Action = 'Install')
 $ErrorActionPreference = 'Stop'
-$profile = Join-Path $env:APPDATA 'ModrinthApp\profiles\Survival 26.2'
+$profile = Join-Path $env:APPDATA 'ModrinthApp\profiles\Survival with Audrey'
 $mods = Join-Path $profile 'mods'
 $config = Join-Path $profile 'config\buildprintvoice-helper.txt'
 $catalog = Join-Path $profile 'config\buildprintvoice-catalog.tsv'
@@ -23,7 +23,7 @@ function Assert-OriginalFile($directory, $entry) {
 
 $running = Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" |
     Where-Object { $_.CommandLine -like "*$profile*" }
-if ($running) { throw 'Close Minecraft for Survival 26.2 before changing its mods.' }
+if ($running) { throw 'Close Minecraft for Survival with Audrey before changing its mods.' }
 
 if ($Action -eq 'Install') {
     if (Test-Path -LiteralPath $backup) { throw 'Profile backup already exists. Restore before reinstalling.' }

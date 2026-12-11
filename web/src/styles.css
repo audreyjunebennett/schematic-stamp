@@ -560,6 +560,8 @@ body {
   width: 100%;
 }
 .hud-col > .hud-slices.collapsed { flex: 0 0 auto; }
+/* With the stamps folded, layers take the rest of the column and only scroll when they still don't fit. */
+.hud-col > .hud-library.collapsed ~ .hud-slices { max-height: none; }
 
 /* Stamps panel: one place that pushes from the category list into a category and back. */
 .hud-nav {

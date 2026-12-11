@@ -79,7 +79,7 @@ directory, use Java 25 and put the BuildPrint Fabric 0.1.46+26.3 JAR at
 `test-instance/mods/buildprint-fabric-0.1.46+26.3.jar`. Then run
 `.\gradlew.bat build`. An isolated Minecraft run also needs compatible runtime
 mods in the selected run directory. The profile installer targets the original
-Survival 26.2 setup. Its existing live installation, helper path, and restore
+Survival with Audrey setup. Its existing live installation, helper path, and restore
 backup are still managed from the pre-existing standalone folder.
 
 - `src/` contains the mod and its command and in-game checks. The Python and

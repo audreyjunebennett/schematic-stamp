@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Minimal','Profile')][string]$Mode,
     [switch]$DisableShaders,
-    [string]$Profile = (Join-Path $env:APPDATA 'ModrinthApp\profiles\Survival 26.2')
+    [string]$Profile = (Join-Path $env:APPDATA 'ModrinthApp\profiles\Survival with Audrey')
 )
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot

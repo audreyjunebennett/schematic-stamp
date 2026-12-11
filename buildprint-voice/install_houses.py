@@ -12,7 +12,7 @@ computed with catalog_build.occupied_bounds like every other catalog row.
 Existing non-house rows are kept untouched. Re-running replaces only house rows
 and skips files that are already up to date.
 
-  python install_houses.py --profile "%APPDATA%\\ModrinthApp\\profiles\\Survival 26.2"
+  python install_houses.py --profile "%APPDATA%\\ModrinthApp\\profiles\\Survival with Audrey"
 """
 from __future__ import annotations
 

@@ -3,7 +3,7 @@ Machine-specific paths, read from stamp.config.json at the repo root (git-ignore
 
     {
       "minecraftJar": "C:/.../versions/26.2/26.2.jar",    # or STAMP_MC_JAR
-      "gameProfile": "C:/.../profiles/Survival 26.2"       # or STAMP_GAME_PROFILE
+      "gameProfile": "C:/.../profiles/Survival with Audrey"       # or STAMP_GAME_PROFILE
     }
 
 Copy stamp.config.example.json to stamp.config.json and fill in your own paths. Without a configured jar the
