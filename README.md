@@ -2,7 +2,9 @@
 
 Tools for building Minecraft schematics you own: a browser stamp book with a 3D viewer, shopping lists and hand-settings lists; a pipeline that imports schematics from many formats and renders previews; a Fabric client mod that ghosts a stamp in the world; and a voice companion for BuildPrint.
 
-No schematics are included. You bring your own (bought, downloaded or saved from your worlds); the repository holds the code and a list of sources (`import/sources.json`) saying where each came from. A few redstone circuits are drawn in code and are made by `npm run stamp -- generate`.
+No one else's schematics are included. The repository holds the code and a list of sources (`import/sources.json`) saying who made each and where it came from; `npm run stamp -- fetch` downloads the ones that offer downloads and tells you where to get the rest (`CREDITS.md`). A few redstone circuits are drawn in code (`npm run stamp -- generate`), and our drawings of Klausmond's item elevators are in `import/handbuilt/`.
+
+The code is CC0: use it however you like.
 
 ## Get it running
 
@@ -20,6 +22,7 @@ Then bring in schematics and build:
 
 ```
 npm run stamp -- sources        # what is known, on disk and imported
+npm run stamp -- fetch          # what to download; `fetch <id>` or `fetch --all` downloads
 npm run stamp -- import         # import/<source>/ -> library/
 npm run stamp -- generate       # our own circuits (optional)
 npm run stamp -- build          # previews, thumbnails, catalog, web assets

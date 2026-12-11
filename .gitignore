@@ -70,6 +70,7 @@ buildprint-voice/redstone-full-pack/*-gallery.html
 import/*
 !import/README.md
 !import/sources.json
+!import/handbuilt/
 
 # machine-specific paths (copy stamp.config.example.json)
 

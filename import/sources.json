@@ -11,7 +11,11 @@
       "format": "schem-folders",
       "folder": "girl-powers/schematics",
       "note": "One sub-folder of .schem files per category (barrels, boats, …). Point stamp.config.json sources.girl-powers at the pack's schematics folder instead of copying it.",
-      "marker": "barrels"
+      "marker": "barrels",
+      "fetch": {
+        "kind": "manual",
+        "steps": "Buy or download it, then put its files in import/girl-powers/schematics/ (or set sources.girl-powers in stamp.config.json to where they are)."
+      }
     },
     {
       "id": "fantasy-houses",
@@ -23,7 +27,11 @@
       "category": "fantasy_houses",
       "then": [
         "house-names"
-      ]
+      ],
+      "fetch": {
+        "kind": "manual",
+        "steps": "Buy or download it, then put its files in import/Fantasy House Pack FULL [1.20-1.21]/ (or set sources.fantasy-houses in stamp.config.json to where they are)."
+      }
     },
     {
       "id": "medieval-houses",
@@ -35,7 +43,11 @@
       "category": "medieval_houses",
       "then": [
         "house-names"
-      ]
+      ],
+      "fetch": {
+        "kind": "manual",
+        "steps": "Buy or download it, then put its files in import/Medieval House Pack v3 World/ (or set sources.medieval-houses in stamp.config.json to where they are)."
+      }
     },
     {
       "id": "modern-houses",
@@ -47,7 +59,11 @@
       "category": "modern_houses",
       "then": [
         "house-names"
-      ]
+      ],
+      "fetch": {
+        "kind": "manual",
+        "steps": "Buy or download it, then put its files in import/Modern House Pack World [1.21]/ (or set sources.modern-houses in stamp.config.json to where they are)."
+      }
     },
     {
       "id": "japanese-houses",
@@ -59,27 +75,61 @@
       "category": "japanese_houses",
       "then": [
         "house-names"
-      ]
+      ],
+      "fetch": {
+        "kind": "manual",
+        "steps": "Buy or download it, then put its files in import/japanesehousepack/ (or set sources.japanese-houses in stamp.config.json to where they are)."
+      }
     },
     {
       "id": "cubiq",
       "name": "Cubiq circuit library",
       "author": "Cubiq Team",
       "url": "https://launcher.cubiq.studio",
-      "licence": "unknown",
+      "licence": "none stated for the circuits (credited to Cubiq Team; the Cubiq launcher itself is GPL-3.0)",
       "paid": false,
       "format": "cubiq",
       "folder": "cubiq",
       "category": "redstone",
       "note": "Each circuit's export from https://launcher.cubiq.studio/v1/circuits/<id>/export?format=nbt and format=json.",
-      "marker": "redstone/redstone-and-gate"
+      "marker": "redstone/redstone-and-gate",
+      "fetch": {
+        "kind": "cubiq",
+        "ids": [
+          "and_gate",
+          "auto_smelter",
+          "comparator_clock",
+          "comparator_fill",
+          "d_latch",
+          "edge_observer",
+          "falling_edge",
+          "hidden_stairs",
+          "item_elevator",
+          "item_filter",
+          "monoflop",
+          "night_light",
+          "not_gate",
+          "observer_clock",
+          "or_gate",
+          "piston_door_2x2",
+          "pulse_extender",
+          "repeater_chain",
+          "repeater_clock",
+          "rs_latch",
+          "sugarcane_observer",
+          "t_flipflop",
+          "t_flipflop_copper",
+          "torch_tower",
+          "xor_gate"
+        ]
+      }
     },
     {
       "id": "planetminecraft-dropper-elevator",
       "name": "Reliable dropper elevator",
       "author": "zipsi",
       "url": "https://www.planetminecraft.com/project/reliable-dropper-elevator/",
-      "licence": "unknown",
+      "licence": "none stated; Planet Minecraft project page",
       "paid": false,
       "format": "legacy-schematic",
       "folder": "planetminecraft",
@@ -90,20 +140,25 @@
           "id": "redstone-reliable-dropper-elevator",
           "name": "Reliable Dropper Elevator"
         }
-      ]
+      ],
+      "fetch": {
+        "kind": "manual",
+        "steps": "Download the schematic from the project page and save it as import/planetminecraft/reliable-dropper-elevator.schematic."
+      }
     },
     {
       "id": "klausmond-elevators",
       "name": "Klausmond's 3 Item Elevators, drawn from the video",
       "author": "Klausmond",
       "url": "https://www.youtube.com/watch?v=92T7TlKTTwA",
-      "licence": "design from a public video",
+      "licence": "our own drawings of Klausmond's designs from his public video, included with credit",
       "paid": false,
       "format": "layout",
       "folder": "handbuilt",
       "category": "redstone",
       "note": "Hand-drawn layer layouts (.txt) rebuilt from the video; each file carries its own id, name and source.",
-      "marker": "redstone/redstone-observer-dropper-elevator"
+      "marker": "redstone/redstone-observer-dropper-elevator",
+      "included": true
     },
     {
       "id": "abfielder-brewer",
@@ -121,7 +176,11 @@
           "id": "redstone-brewer-original",
           "name": "Auto Potion Brewer (original)"
         }
-      ]
+      ],
+      "fetch": {
+        "kind": "manual",
+        "steps": "Buy or download it from https://abfielder.com/Products/ProductDetails.php?id=2475, then put its files in import/abfielder/ (or set sources.abfielder-brewer in stamp.config.json to where they are)."
+      }
     },
     {
       "id": "ingame",
@@ -131,19 +190,12 @@
       "format": "litematic",
       "folder": "ingame",
       "category": "redstone",
-      "note": "Builds saved with Litematica in your own world. The brewers are built from the abfielder brewer, the lifts from Klausmond's video. The library stamps made from them were edited afterwards (supports, variants, notes), so importing again skips stamps that already exist.",
+      "note": "Builds saved with Litematica in your own world; kept private. The brewers are built from the abfielder brewer, the lifts from Klausmond's video. auto-brewer.litematic is the same build as auto-brewer-clean.litematic. Library stamps made from these were edited afterwards, so importing again skips stamps that already exist.",
       "items": [
         {
-          "file": "auto-brewer.litematic",
-          "id": "redstone-auto-brewer",
-          "name": "Auto Brewer (in-game save)",
-          "author": "Carnage808OG",
-          "source": "https://abfielder.com/Products/ProductDetails.php?id=2475"
-        },
-        {
           "file": "auto-brewer-clean.litematic",
-          "id": "redstone-auto-brewer-clean",
-          "name": "Auto Brewer, clean (in-game save)",
+          "id": "redstone-potion-brewer-save",
+          "name": "Potion Brewer (in-game save)",
           "author": "Carnage808OG",
           "source": "https://abfielder.com/Products/ProductDetails.php?id=2475"
         },
@@ -167,8 +219,35 @@
           "name": "Silent Dropper Elevator",
           "author": "Klausmond",
           "source": "https://www.youtube.com/watch?v=92T7TlKTTwA"
+        },
+        {
+          "file": "silverlift-manual.litematic",
+          "id": "redstone-silent-dropper-elevator-manual",
+          "name": "Silent Dropper Elevator, manual",
+          "author": "Klausmond",
+          "source": "https://www.youtube.com/watch?v=92T7TlKTTwA"
         }
-      ]
+      ],
+      "fetch": {
+        "kind": "manual",
+        "steps": "Your own Litematica saves; nothing to download."
+      }
+    },
+    {
+      "id": "computational-redstone",
+      "name": "Computational redstone component library",
+      "author": "Rektoooooo",
+      "url": "https://github.com/Rektoooooo/computational-redstone",
+      "licence": "none stated (no licence file in the repository)",
+      "paid": false,
+      "format": "voice-pack",
+      "folder": "../buildprint-voice/redstone-complete-upstream",
+      "import": false,
+      "note": "Litematica primitives used by the voice companion's full redstone pack (buildprint-voice/prepare_full_redstone_catalog.py), not by the library.",
+      "fetch": {
+        "kind": "script",
+        "script": "buildprint-voice/fetch_redstone_catalog.py"
+      }
     }
   ]
 }

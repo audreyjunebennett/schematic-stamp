@@ -26,13 +26,14 @@ class StampConfigTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_manifest_entries_are_complete(self) -> None:
-        formats = {"schem-folders", "world", "litematic", "legacy-schematic", "structure-nbt", "cubiq", "layout"}
+        formats = {"schem-folders", "world", "litematic", "legacy-schematic", "structure-nbt", "cubiq", "layout", "voice-pack"}
         ids = set()
         for source in stamp.load_sources():
             self.assertNotIn(source["id"], ids)
             ids.add(source["id"])
             self.assertIn(source["format"], formats, source["id"])
             self.assertTrue(source.get("folder"), source["id"])
+            self.assertTrue(source.get("fetch") or source.get("included"), f"{source['id']} says how to get it")
             if source["format"] in {"litematic", "legacy-schematic", "structure-nbt"}:
                 self.assertTrue(source.get("items"), f"{source['id']} lists its files under items")
 
@@ -51,6 +52,26 @@ class SourceTests(unittest.TestCase):
             self.assertTrue(stamp.imported(items))
             self.assertTrue(stamp.imported(world))
             self.assertFalse(stamp.imported({"id": "z", "category": "redstone", "marker": "redstone/redstone-c"}))
+
+    def test_fetch_downloads_cubiq_exports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(stamp, "source_folder", return_value=Path(tmp) / "cubiq"), \
+                mock.patch("urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = b"data"
+            ok = stamp.fetch_source({"id": "cubiq", "name": "Cubiq", "folder": "cubiq", "fetch": {"kind": "cubiq", "ids": ["and_gate"]}}, False)
+            self.assertTrue(ok)
+            self.assertEqual(sorted(p.name for p in (Path(tmp) / "cubiq").iterdir()), ["and_gate.json", "and_gate.nbt"])
+            self.assertIn("and_gate/export?format=nbt", urlopen.call_args_list[0].args[0])
+
+    def test_fetch_without_ids_only_lists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(stamp, "source_folder", return_value=Path(tmp) / "cubiq"), \
+                mock.patch("urllib.request.urlopen") as urlopen, mock.patch("subprocess.run") as run:
+            source = {"id": "cubiq", "name": "Cubiq", "folder": "cubiq", "fetch": {"kind": "cubiq", "ids": ["and_gate"]}}
+            self.assertTrue(stamp.fetch_source(source, False, dry_run=True))
+            script = {"id": "s", "name": "S", "folder": "s", "fetch": {"kind": "script", "script": "x.py"}}
+            self.assertTrue(stamp.fetch_source(script, False, dry_run=True))
+            urlopen.assert_not_called()
+            run.assert_not_called()
+            self.assertFalse((Path(tmp) / "cubiq").exists())
 
     def test_config_can_point_a_source_elsewhere(self) -> None:
         with mock.patch.object(stamp_config, "load", return_value={"sources": {"pack": "/elsewhere/pack"}}):

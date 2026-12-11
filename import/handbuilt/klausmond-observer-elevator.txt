@@ -1,0 +1,55 @@
+# Rebuilt from Klausmond's "3 Item Elevators" video, 2:48-4:07.
+name: Observer Dropper Elevator
+category: redstone
+id: redstone-observer-dropper-elevator
+author: Klausmond
+source: https://www.youtube.com/watch?v=92T7TlKTTwA
+nickname: gray lift
+tags: item transport
+description: Ten upward droppers fired by two columns of observers, from Klausmond's "3 Item Elevators" video (rebuilt from the video; no schematic was published). The back column passes each clock pulse up the stack and the inner column fires every dropper. A comparator clock on the bottom dropper drives it, so it only runs while items are inside. Loud and observer-heavy; Java only. How the bottom observer is triggered is not shown in the video, so it watches the end of the clock's dust loop here.
+legend:
+  D minecraft:dropper[facing=up,triggered=false]
+  H minecraft:hopper[enabled=true,facing=east]
+  c minecraft:chest[facing=south,type=single,waterlogged=false]
+  O minecraft:observer[facing=east,powered=false]
+  o minecraft:observer[facing=south,powered=false]
+  v minecraft:observer[facing=down,powered=false]
+  C minecraft:comparator[facing=north,mode=compare,powered=false]
+  R minecraft:repeater[delay=1,facing=north,locked=false,powered=false]
+  ~ minecraft:redstone_wire
+layer 0:
+  ....
+  HDOo
+  .C~~
+  .R~.
+  .~~.
+layer 1:
+  ....
+  cDOv
+layer 2:
+  ....
+  .DOv
+layer 3:
+  ....
+  .DOv
+layer 4:
+  ....
+  .DOv
+layer 5:
+  ....
+  .DOv
+layer 6:
+  ....
+  .DOv
+layer 7:
+  ....
+  .DOv
+layer 8:
+  ....
+  .DOv
+layer 9:
+  ....
+  .DOv
+layer 10:
+  ....
+  .c..

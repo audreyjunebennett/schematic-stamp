@@ -1,6 +1,6 @@
 # import/
 
-Put schematics you own here, one folder per source, exactly as you downloaded or saved them. Nothing in this folder is committed except this file and `sources.json`.
+Put schematics you own here, one folder per source, exactly as you downloaded or saved them. Nothing in this folder is committed except this file, `sources.json` and `handbuilt/` (our own drawings).
 
 `sources.json` lists every source the tools know: where it comes from, who made it, its licence, whether it was paid for, its format, which library category it goes in, and which folder it lives in. Run
 
@@ -8,7 +8,14 @@ Put schematics you own here, one folder per source, exactly as you downloaded or
 npm run stamp -- sources
 ```
 
-to see which sources are on disk and which are already in the library, then
+to see which sources are on disk and which are already in the library.
+
+```
+npm run stamp -- fetch              # what is missing and how to get it
+npm run stamp -- fetch cubiq        # download a source that offers its files
+```
+
+Then
 
 ```
 npm run stamp -- import             # every source on disk

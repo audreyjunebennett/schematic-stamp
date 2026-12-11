@@ -1,0 +1,100 @@
+# Rebuilt from Klausmond's "3 Item Elevators" video, 0:00-2:48.
+name: Bubble Elevator
+category: redstone
+id: redstone-bubble-elevator
+author: Klausmond
+source: https://www.youtube.com/watch?v=92T7TlKTTwA
+nickname: blue lift
+tags: item transport
+description: Soul-sand bubble column item elevator from Klausmond's "3 Item Elevators" video (rebuilt from the video; no schematic was published). Put items in the front chest; a dropper fires them into the bubble column and the top hopper collects them. The comparator clock oscillates because the dust loop feeds the comparator's side. Works on Bedrock too. Every water block must be a source; the soul sand sits one block below ground.
+legend:
+  S minecraft:soul_sand
+  W minecraft:water[level=0]
+  G minecraft:glass
+  B minecraft:smooth_stone
+  D minecraft:dropper[facing=east,triggered=false]
+  H minecraft:hopper[enabled=true,facing=north]
+  T minecraft:hopper[enabled=true,facing=south]
+  c minecraft:chest[facing=south,type=single,waterlogged=false]
+  C minecraft:comparator[facing=south,mode=compare,powered=false]
+  R minecraft:repeater[delay=1,facing=south,locked=false,powered=false]
+  ~ minecraft:redstone_wire
+layer 0:
+  ....
+  ....
+  ....
+  ..S.
+layer 1:
+  ~~..
+  ~R..
+  ~CG.
+  BDWG
+  .HG.
+layer 2:
+  ....
+  ....
+  ..G.
+  ~GWG
+  .cG.
+layer 3:
+  ....
+  ....
+  ..G.
+  .GWG
+  ..G.
+layer 4:
+  ....
+  ....
+  ..G.
+  .GWG
+  ..G.
+layer 5:
+  ....
+  ....
+  ..G.
+  .GWG
+  ..G.
+layer 6:
+  ....
+  ....
+  ..G.
+  .GWG
+  ..G.
+layer 7:
+  ....
+  ....
+  ..G.
+  .GWG
+  ..G.
+layer 8:
+  ....
+  ....
+  ..G.
+  .GWG
+  ..G.
+layer 9:
+  ....
+  ....
+  ..G.
+  .GWG
+  ..G.
+layer 10:
+  ....
+  ....
+  ..G.
+  .GWG
+  ..T.
+  ..c.
+layer 11:
+  ....
+  ....
+  ..G.
+  .G.G
+  .G.G
+  ..G.
+layer 12:
+  ....
+  ....
+  ....
+  ..G.
+  ..G.

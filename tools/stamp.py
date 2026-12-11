@@ -3,6 +3,7 @@ One entry point for the whole pipeline: `npm run stamp -- <command>` (or `python
 
     doctor              check Python packages, Node, the Minecraft jar and the configured paths
     sources             list import/sources.json and which sources are on disk and imported
+    fetch [id ...|--all] download sources that offer their files; say where to get the rest (no ids: just list)
     import [id ...]     turn sources into library stamps (skips ones already imported; --force redoes them)
     generate [name ...] make our own circuits and brewer variants from code (in order; skips steps whose input is missing)
     build               previews -> thumbnails -> catalog and guides -> web assets (only what changed)
@@ -19,6 +20,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 import stamp_config
@@ -98,10 +100,62 @@ def cmd_sources(_: argparse.Namespace) -> int:
     return 0
 
 
+CUBIQ_EXPORT = "https://launcher.cubiq.studio/v1/circuits/{id}/export?format={fmt}"
+
+
+def fetch_source(source: dict, force: bool, dry_run: bool = False) -> bool:
+    """Download a source that offers its files, or print where to get them; True unless a download fails."""
+    folder = source_folder(source)
+    fetch = source.get("fetch") or {}
+    credit = f" by {source['author']}" if source.get("author") else ""
+    if source.get("included"):
+        print(f"{source['id']}: included in the repository")
+        return True
+    if folder.exists() and any(folder.iterdir()) and not force:
+        print(f"{source['id']}: already in {folder}")
+        return True
+    if dry_run and fetch.get("kind") in ("cubiq", "script"):
+        print(f"{source['id']}: can be downloaded{credit}: npm run stamp -- fetch {source['id']}")
+        return True
+    if fetch.get("kind") == "cubiq":
+        folder.mkdir(parents=True, exist_ok=True)
+        print(f"{source['id']}: downloading {len(fetch['ids'])} circuits{credit} into {folder}")
+        for circuit in fetch["ids"]:
+            for fmt in ("nbt", "json"):
+                url = CUBIQ_EXPORT.format(id=circuit, fmt=fmt)
+                try:
+                    with urllib.request.urlopen(url, timeout=30) as response:
+                        (folder / f"{circuit}.{fmt}").write_bytes(response.read())
+                except OSError as exc:
+                    print(f"  failed {url}: {exc}")
+                    return False
+        return True
+    if fetch.get("kind") == "script":
+        script = REPO / fetch["script"]
+        print(f"{source['id']}: running {fetch['script']}")
+        return subprocess.run([sys.executable, str(script)], cwd=script.parent).returncode == 0
+    print(f"{source['id']}: {source['name']}{credit}" + (f" ({source['url']})" if source.get("url") else ""))
+    print(f"  {fetch.get('steps') or 'Get the files from the source and put them in import/' + source['folder'] + '/.'}")
+    return True
+
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    sources = load_sources()
+    unknown = set(args.ids) - {s["id"] for s in sources}
+    if unknown:
+        print(f"Unknown source(s): {', '.join(sorted(unknown))}. Run: npm run stamp -- sources")
+        return 2
+    chosen = [s for s in sources if args.all or not args.ids or s["id"] in args.ids]
+    dry_run = not args.ids and not args.all
+    return 0 if all([fetch_source(source, args.force, dry_run) for source in chosen]) else 1
+
+
 def import_source(source: dict, force: bool) -> bool:
+    if source.get("import") is False:
+        return True
     folder = source_folder(source)
     if not folder.exists():
-        print(f"skip {source['id']}: {folder} is not there")
+        print(f"skip {source['id']}: {folder} is not there (npm run stamp -- fetch {source['id']})")
         return True
     category = source.get("category", "")
     fmt = source["format"]
@@ -144,7 +198,7 @@ def cmd_import(args: argparse.Namespace) -> int:
     if unknown:
         print(f"Unknown source(s): {', '.join(sorted(unknown))}. Run: npm run stamp -- sources")
         return 2
-    chosen = [s for s in sources if not args.ids or s["id"] in args.ids]
+    chosen = [s for s in sources if (not args.ids or s["id"] in args.ids) and s.get("import") is not False]
     ok = all([import_source(source, args.force) for source in chosen])
     return 0 if ok else 1
 
@@ -223,6 +277,11 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor", help="check the setup").set_defaults(func=cmd_doctor)
     sub.add_parser("sources", help="list sources and what is imported").set_defaults(func=cmd_sources)
+    p = sub.add_parser("fetch", help="download sources, or show where to get them")
+    p.add_argument("ids", nargs="*", help="source ids to download (none: list what is missing and how to get it)")
+    p.add_argument("--all", action="store_true", help="download every source that offers its files")
+    p.add_argument("--force", action="store_true", help="download again even when the folder has files")
+    p.set_defaults(func=cmd_fetch)
     p = sub.add_parser("import", help="import sources into library/")
     p.add_argument("ids", nargs="*", help="source ids (default: every source on disk)")
     p.add_argument("--force", action="store_true", help="import again over existing stamps")

@@ -1,0 +1,56 @@
+# Rebuilt from Klausmond's "3 Item Elevators" video, 4:07-end.
+name: Silent Dropper Elevator
+category: redstone
+id: redstone-silent-dropper-elevator
+author: Klausmond
+source: https://www.youtube.com/watch?v=92T7TlKTTwA
+nickname: silver lift
+tags: item transport
+description: Cheap, quiet dropper elevator from Klausmond's "3 Item Elevators" video (rebuilt from the video; no schematic was published). A zig-zag redstone torch tower beside the droppers fires every one of them, driven by a hopper clock: drop ONE item into the two hoppers that point into each other. The first comparator reads the bottom dropper; while it is empty the torch locks the item in place, so the clock only runs while there is something to lift. The video does not show the base wiring clearly; this base is a working reconstruction with the same parts. Java only.
+legend:
+  D minecraft:dropper[facing=up,triggered=false]
+  H minecraft:hopper[enabled=true,facing=east]
+  P minecraft:hopper[enabled=true,facing=east]
+  p minecraft:hopper[enabled=true,facing=west]
+  c minecraft:chest[facing=south,type=single,waterlogged=false]
+  K minecraft:comparator[facing=north,mode=compare,powered=false]
+  L minecraft:comparator[facing=south,mode=compare,powered=false]
+  B minecraft:smooth_stone
+  T minecraft:redstone_wall_torch[facing=east,lit=true]
+  t minecraft:redstone_wall_torch[facing=west,lit=true]
+  e minecraft:redstone_wall_torch[facing=east,lit=true]
+layer 0:
+  .....
+  HDtB.
+  .K.L.
+  .BTPp
+layer 1:
+  ....
+  cDBe
+layer 2:
+  ....
+  .DtB
+layer 3:
+  ....
+  .DBe
+layer 4:
+  ....
+  .DtB
+layer 5:
+  ....
+  .DBe
+layer 6:
+  ....
+  .DtB
+layer 7:
+  ....
+  .DBe
+layer 8:
+  ....
+  .DtB
+layer 9:
+  ....
+  .DBe
+layer 10:
+  ....
+  .c..

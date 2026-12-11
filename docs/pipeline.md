@@ -19,11 +19,15 @@ Copy `stamp.config.example.json` to `stamp.config.json` and set:
 
 `npm run stamp -- doctor` checks all of this.
 
-## 2. Import: `npm run stamp -- import`
+## 2. Fetch: `npm run stamp -- fetch`
+
+With no ids it only lists each missing source and how to get it. `fetch <id>` (or `--all`) downloads the sources that offer their files (Cubiq exports, the computational-redstone primitives); paid packs and pages that need a person print instructions instead. Who made what is in `CREDITS.md`.
+
+## 3. Import: `npm run stamp -- import`
 
 Reads `import/sources.json` and each source's folder; writes `library/<category>/<id>/schematic.schem` (Sponge v2), `stamp.json` (id, name, category, tags, size, author, source) and the generated `materials.json`. Showcase worlds are cut into one stamp per build; house packs then get speakable names (`house_names.py`). Existing stamps are skipped. See `import/README.md` for formats.
 
-## 3. Generate: `npm run stamp -- generate`
+## 4. Generate: `npm run stamp -- generate`
 
 Our own stamps, made from code, in dependency order (`--list` shows it):
 
@@ -35,7 +39,7 @@ Our own stamps, made from code, in dependency order (`--list` shows it):
 
 These rewrite their stamps. Run them after changing a generator, not routinely.
 
-## 4. Build: `npm run stamp -- build`
+## 5. Build: `npm run stamp -- build`
 
 | Step | Script | Writes | Redoes |
 |---|---|---|---|
@@ -46,11 +50,11 @@ These rewrite their stamps. Run them after changing a generator, not routinely.
 
 `--category redstone` limits previews and thumbnails to one category; `--only catalog` runs one step; `--force` redraws everything. Rendering the whole library from scratch takes hours; after that, builds only touch what changed.
 
-## 5. View: `npm run dev`
+## 6. View: `npm run dev`
 
 The Vite dev server at http://localhost:5174 serves `/library/...` from `build/library/` first and `library/` second, so the viewer sees sources and generated files in one tree.
 
-## 6. Check: `npm run stamp -- check`
+## 7. Check: `npm run stamp -- check`
 
 `redstone_lint.py` checks every redstone stamp's layout, then the Python and web tests run. The in-game check is the redstone bench in `buildprint-voice/` (`gradlew runBench`): a headless game server places each circuit and runs the tests in its `stamp.json`.
 
