@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { contentsLines, settingsSummary, stateSettings } from "./blockSettings";
 import { idxXyz, parseSchematicBytes } from "./parseSchem";
@@ -37,8 +37,9 @@ describe("blockSettings", () => {
     ]);
   });
 
-  it("reads hopper contents and the clock repeater from the silver call brewer", () => {
-    const vol = parseSchematicBytes(readFileSync(new URL("../../../library/redstone/redstone-silver-call/schematic.schem", import.meta.url)));
+  const silverCall = new URL("../../../library/redstone/redstone-silver-call/schematic.schem", import.meta.url);
+  it("reads hopper contents and the clock repeater from the silver call brewer", { skip: !existsSync(silverCall) && "needs the imported brewer" }, () => {
+    const vol = parseSchematicBytes(readFileSync(silverCall));
     const paper = vol.contents?.get(idxXyz(2, 4, 8, vol.width, vol.length));
     assert.equal(contentsLines(paper)[0], "Holds 19 Paper in slot 2, 1 Paper in slot 3, 1 Paper in slot 4, 1 Paper in slot 5");
     const repeater = vol.palette[vol.blocks[idxXyz(3, 4, 4, vol.width, vol.length)]];
