@@ -1,0 +1,25 @@
+{
+  "name": "schematic-stamp-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --import tsx --test src/schem/parseSchem.test.ts src/schem/meshBuild.test.ts src/schem/itemId.test.ts src/schem/blockSettings.test.ts src/book/stampBook.test.ts src/book/itemIcons.test.ts src/viewer/blockPick.test.ts src/viewer/blockBounds.test.ts src/viewer/slices.test.ts src/viewer/blockGrid.test.ts src/viewer/hotkeys.test.ts",
+    "generate-guides": "node ../scripts/python.mjs tools/shopping_list.py --all",
+    "export-web-assets": "node ../scripts/python.mjs tools/export_web_assets.py"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "three": "^0.165.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/three": "^0.165.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2"
+  }
+}

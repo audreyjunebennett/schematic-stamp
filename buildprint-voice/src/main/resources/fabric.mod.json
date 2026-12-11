@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"buildprintvoice","version":"0.1.0","name":"BuildPrint Voice","environment":"client","entrypoints":{"client":["local.buildprintvoice.VoiceClient"]},"depends":{"minecraft":"26.3","java":">=25","fabric-api":"*","buildprint":"0.1.46+26.3"}}

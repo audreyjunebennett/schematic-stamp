@@ -1,0 +1,103 @@
+import * as THREE from "three";
+import { buildSchematicMesh, type McAssets, type MeshArrays, type VoxelHidden } from "../schem/meshBuild";
+import { parseSchematicBytes, type SchematicVolume } from "../schem/parseSchem";
+
+export type LoadedSchematic = {
+  group: THREE.Group;
+  display: THREE.Mesh;
+  mesh: MeshArrays;
+  volume: SchematicVolume;
+};
+
+function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(mesh.uvs, 2));
+  geometry.setAttribute("color", new THREE.BufferAttribute(mesh.colors, 3));
+  geometry.translate(-origin.center[0], -origin.min[1], -origin.center[2]);
+  return geometry;
+}
+
+export async function loadMcAssets(): Promise<{ assets: McAssets; texture: THREE.Texture }> {
+  const res = await fetch("/mc-assets/states.json");
+  if (!res.ok) throw new Error("Missing /mc-assets/states.json — run tools/export_web_assets.py");
+  const assets = (await res.json()) as McAssets;
+  const texture = await new THREE.TextureLoader().loadAsync("/mc-assets/atlas.png");
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.flipY = false;
+  return { assets, texture };
+}
+
+export function disposeSchematic(scene: THREE.Scene, loaded: LoadedSchematic | null): void {
+  if (!loaded) return;
+  scene.remove(loaded.group);
+  loaded.group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry.dispose();
+    const mat = mesh.material;
+    if (Array.isArray(mat)) mat.forEach((item) => item.dispose());
+    else mat.dispose();
+  });
+}
+
+/** Phase timings of the most recent load (read by the dev probe). */
+export let lastLoadPhases = { fetchMs: 0, parseMs: 0, meshMs: 0 };
+
+export async function loadSchematicMesh(
+  schemUrl: string,
+  assets: McAssets,
+  texture: THREE.Texture,
+): Promise<LoadedSchematic> {
+  // High priority: the grid may have hundreds of thumbnail requests in flight.
+  const t0 = performance.now();
+  const res = await fetch(schemUrl, { priority: "high" } as RequestInit);
+  if (!res.ok) throw new Error(`Could not load ${schemUrl}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const t1 = performance.now();
+  const volume = parseSchematicBytes(bytes);
+  const t2 = performance.now();
+  const mesh = buildSchematicMesh(volume.width, volume.height, volume.length, volume.blocks, volume.palette, assets);
+  const t3 = performance.now();
+  lastLoadPhases = { fetchMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), meshMs: Math.round(t3 - t2) };
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    vertexColors: true,
+    transparent: true,
+    alphaTest: 0.08,
+    side: THREE.DoubleSide,
+  });
+  const display = new THREE.Mesh(geometryFromArrays(mesh, mesh), material);
+  display.castShadow = true;
+  const group = new THREE.Group();
+  group.name = "schematic";
+  group.add(display);
+  return { group, display, mesh, volume };
+}
+
+/** Rebuild display geometry for the current slice mask, keeping the original world offset. */
+export function applySliceMask(loaded: LoadedSchematic, assets: McAssets, hidden?: VoxelHidden): void {
+  const { volume, mesh: origin, display } = loaded;
+  const built = buildSchematicMesh(
+    volume.width,
+    volume.height,
+    volume.length,
+    volume.blocks,
+    volume.palette,
+    assets,
+    hidden,
+  );
+  display.geometry.dispose();
+  display.geometry = geometryFromArrays(built, origin);
+}
+
+export function schematicFocus(mesh: MeshArrays): { center: THREE.Vector3; extent: number } {
+  const height = mesh.max[1] - mesh.min[1];
+  return {
+    center: new THREE.Vector3(0, height / 2, 0),
+    extent: mesh.extent,
+  };
+}

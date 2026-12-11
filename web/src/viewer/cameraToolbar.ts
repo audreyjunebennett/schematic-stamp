@@ -1,0 +1,175 @@
+/**
+ * Orbit camera toolbar: yaw, pitch, zoom, recenter.
+ * Same button set as the character editor, scaled to the loaded schematic.
+ */
+import * as THREE from "three";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { icon, type IconName } from "../icons/icons";
+
+const TWEEN_MS = 350;
+const PHI_MIN = 0.01;
+const PHI_MAX = Math.PI - 0.01;
+const ZOOM_SCALE: [number, number, number, number] = [0.55, 0.8, 1.15, 1.65];
+
+export type CameraAction = "left" | "right" | "up" | "down" | "in" | "out" | "recenter";
+
+export type CameraHandle = {
+  setFit: (center: THREE.Vector3, extent: number) => void;
+  recenter: () => void;
+  gridOn: () => boolean;
+  /** Run a toolbar camera move, as its button or hotkey would. */
+  act: (action: CameraAction) => void;
+  toggleGrid: () => void;
+  /** Where extra buttons (theme, help, about) go, after a divider. */
+  extras: HTMLElement;
+};
+
+const BUTTONS: { action: CameraAction; icon: IconName; label: string; title: string }[] = [
+  { action: "left", icon: "rotateLeft", label: "Left", title: "Rotate left 45° (A)" },
+  { action: "up", icon: "up", label: "Up", title: "Look from higher (W)" },
+  { action: "in", icon: "zoomIn", label: "In", title: "Move closer (E or +)" },
+  { action: "recenter", icon: "recenter", label: "Recenter", title: "Reset the view (R)" },
+  { action: "out", icon: "zoomOut", label: "Out", title: "Move farther (Q or −)" },
+  { action: "down", icon: "down", label: "Down", title: "Look from lower (S)" },
+  { action: "right", icon: "rotateRight", label: "Right", title: "Rotate right 45° (D)" },
+];
+
+export type CameraToolbarOptions = {
+  onGridToggle?: (on: boolean) => void;
+};
+
+type SphericalState = { radius: number; phi: number; theta: number };
+
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+export function mountCameraToolbar(
+  root: HTMLElement,
+  camera: THREE.PerspectiveCamera,
+  controls: OrbitControls,
+  options: CameraToolbarOptions = {},
+): CameraHandle {
+  let tweening = false;
+  let fitRadius = 18;
+  let fitTarget = new THREE.Vector3(0, 2, 0);
+
+  root.innerHTML = `
+    <div class="camera-toolbar" role="group" aria-label="Camera controls">
+      ${BUTTONS.map((b) => `<button type="button" data-cam="${b.action}" title="${b.title}" aria-label="${b.title}">${icon(b.icon)}<span>${b.label}</span></button>`).join("")}
+      <span class="toolbar-divider" aria-hidden="true"></span>
+      <button type="button" data-grid aria-pressed="false" title="Outline every block (G)" aria-label="Outline every block (G)">${icon("grid")}<span>Grid</span></button>
+      <span class="toolbar-divider" aria-hidden="true"></span>
+      <span class="toolbar-extras"></span>
+    </div>
+  `;
+
+  function currentSpherical(): THREE.Spherical {
+    return new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  }
+
+  function applySpherical(s: THREE.Spherical): void {
+    camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(s));
+    camera.lookAt(controls.target);
+    controls.update();
+  }
+
+  function tweenTo(end: SphericalState): void {
+    if (tweening) return;
+    const start = currentSpherical();
+    tweening = true;
+    const started = performance.now();
+    const tick = () => {
+      const t = Math.min((performance.now() - started) / TWEEN_MS, 1);
+      const eased = easeOutBack(t);
+      const s = new THREE.Spherical(
+        THREE.MathUtils.lerp(start.radius, end.radius, eased),
+        THREE.MathUtils.lerp(start.phi, end.phi, eased),
+        THREE.MathUtils.lerp(start.theta, end.theta, eased),
+      );
+      applySpherical(s);
+      if (t < 1) requestAnimationFrame(tick);
+      else tweening = false;
+    };
+    requestAnimationFrame(tick);
+  }
+
+  function zoomLevel(radius: number): number {
+    const scaled = ZOOM_SCALE.map((m) => m * fitRadius);
+    let best = 2;
+    let bestDist = Infinity;
+    scaled.forEach((value, index) => {
+      const dist = Math.abs(radius - value);
+      if (dist < bestDist) {
+        best = index;
+        bestDist = dist;
+      }
+    });
+    return best;
+  }
+
+  function recenter(): void {
+    controls.target.copy(fitTarget);
+    tweenTo({ radius: ZOOM_SCALE[2] * fitRadius, phi: 1.05, theta: 0.7 });
+  }
+
+  let gridOn = false;
+
+  function setGridOn(on: boolean): void {
+    gridOn = on;
+    const btn = root.querySelector<HTMLButtonElement>("button[data-grid]");
+    if (btn) {
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    options.onGridToggle?.(on);
+  }
+
+  root.addEventListener("click", (event) => {
+    const gridBtn = (event.target as HTMLElement).closest("button[data-grid]");
+    if (gridBtn) {
+      setGridOn(!gridOn);
+      return;
+    }
+    const btn = (event.target as HTMLElement).closest("button[data-cam]");
+    if (!btn) return;
+    act(btn.getAttribute("data-cam") as CameraAction);
+  });
+
+  function act(action: CameraAction): void {
+    const s = currentSpherical();
+    const deg = (n: number) => (n * Math.PI) / 180;
+    if (action === "left") tweenTo({ radius: s.radius, phi: s.phi, theta: s.theta - deg(45) });
+    if (action === "right") tweenTo({ radius: s.radius, phi: s.phi, theta: s.theta + deg(45) });
+    if (action === "up") tweenTo({ radius: s.radius, phi: Math.max(PHI_MIN, s.phi - deg(30)), theta: s.theta });
+    if (action === "down") tweenTo({ radius: s.radius, phi: Math.min(PHI_MAX, s.phi + deg(30)), theta: s.theta });
+    if (action === "in") {
+      const next = Math.max(0, zoomLevel(s.radius) - 1);
+      tweenTo({ radius: ZOOM_SCALE[next] * fitRadius, phi: s.phi, theta: s.theta });
+    }
+    if (action === "out") {
+      const next = Math.min(3, zoomLevel(s.radius) + 1);
+      tweenTo({ radius: ZOOM_SCALE[next] * fitRadius, phi: s.phi, theta: s.theta });
+    }
+    if (action === "recenter") recenter();
+  }
+
+  return {
+    setFit(center, extent) {
+      fitTarget = center.clone();
+      fitRadius = Math.max(4, extent * 1.15);
+      controls.minDistance = Math.max(1, fitRadius * 0.25);
+      controls.maxDistance = fitRadius * 6;
+      controls.target.copy(fitTarget);
+      const s = new THREE.Spherical(ZOOM_SCALE[2] * fitRadius, 1.05, 0.7);
+      applySpherical(s);
+    },
+    recenter,
+    gridOn: () => gridOn,
+    act,
+    toggleGrid: () => setGridOn(!gridOn),
+    extras: root.querySelector<HTMLElement>(".toolbar-extras")!,
+  };
+}

@@ -1,0 +1,60 @@
+# Pipeline
+
+How a schematic becomes a stamp you can browse in the viewer and place in game, and what each step reads and writes. Every step is a script in `tools/`; `tools/stamp.py` runs them in order.
+
+```
+import/<source>/  --import-->  library/<category>/<id>/        --build-->  build/library/<category>/<id>/
+                               schematic.schem, stamp.json                  preview_0..3.png, thumb.webp, materials.json
+code in tools/   --generate-->  library/redstone/<id>/                      web/public/catalog.json, web/public/mc-assets/
+                                                                            guides/ (printable lists)
+```
+
+## 1. Configure (once)
+
+Copy `stamp.config.example.json` to `stamp.config.json` and set:
+
+- `minecraftJar`: the client jar the tools read block models, textures and item names from. Your own copy; it is never committed. Without it the newest jar in the usual launcher folders is used.
+- `gameProfile` (optional): the game folder holding `mods/` and `schematics/`. Used to install the mod and read item icons the mod dumps in game.
+- `sources` (optional): paths for sources kept outside `import/`.
+
+`npm run stamp -- doctor` checks all of this.
+
+## 2. Import: `npm run stamp -- import`
+
+Reads `import/sources.json` and each source's folder; writes `library/<category>/<id>/schematic.schem` (Sponge v2), `stamp.json` (id, name, category, tags, size, author, source) and the generated `materials.json`. Showcase worlds are cut into one stamp per build; house packs then get speakable names (`house_names.py`). Existing stamps are skipped. See `import/README.md` for formats.
+
+## 3. Generate: `npm run stamp -- generate`
+
+Our own stamps, made from code, in dependency order (`--list` shows it):
+
+1. `build_circuits.py`, `sculk_range.py`: circuits drawn as text layers.
+2. `fix_hidden_stairs.py`, `fix_sugarcane.py`: corrected Cubiq designs (need the Cubiq import).
+3. `circuit_ports.py`: ports, signals and bench tests written into each circuit's `stamp.json`, and the voice pack.
+4. `silver_call*.py`, `silver_row_tubes.py`, `sculk_bays.py`: brewer variants built on an imported brewer (skipped when the base brewer is not in the library).
+5. `brewer_setup.py`: setup steps and block notes for every brewer.
+
+These rewrite their stamps. Run them after changing a generator, not routinely.
+
+## 4. Build: `npm run stamp -- build`
+
+| Step | Script | Writes | Redoes |
+|---|---|---|---|
+| previews | `render_ingame_preview.py --library --only-stale` | `build/library/.../preview_0..3.png` (four views, in-game look) | stamps whose schematic is newer than its previews |
+| thumbnails | `make_thumbs.py` | `build/library/.../thumb.webp` (128 px) | thumbnails older than their preview |
+| catalog | `shopping_list.py --all` | `web/public/catalog.json`, `guides/` | stamps whose files changed (`stamp_cache.py`) |
+| web assets | `export_web_assets.py` | `web/public/mc-assets/` (block atlas, item icons) | everything (fast) |
+
+`--category redstone` limits previews and thumbnails to one category; `--only catalog` runs one step; `--force` redraws everything. Rendering the whole library from scratch takes hours; after that, builds only touch what changed.
+
+## 5. View: `npm run dev`
+
+The Vite dev server at http://localhost:5174 serves `/library/...` from `build/library/` first and `library/` second, so the viewer sees sources and generated files in one tree.
+
+## 6. Check: `npm run stamp -- check`
+
+`redstone_lint.py` checks every redstone stamp's layout, then the Python and web tests run. The in-game check is the redstone bench in `buildprint-voice/` (`gradlew runBench`): a headless game server places each circuit and runs the tests in its `stamp.json`.
+
+## In game
+
+- `mod/` (Schematic Stamp): `gradlew build`, then `gradlew installSurvival` copies the jar and the library into `gameProfile`.
+- `buildprint-voice/`: voice commands that drive BuildPrint; see its README.

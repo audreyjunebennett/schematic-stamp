@@ -1,0 +1,6 @@
+redstone/gate-or.litematic	redstone	ruby branch	6	0	3
+redstone/gate-nor.litematic	redstone	silver stone	6	0	4
+redstone/gate-and.litematic	redstone	amber bridge	6	0	4
+redstone/gate-nand.litematic	redstone	copper tower	6	0	3
+redstone/gate-xor.litematic	redstone	violet signal	8	0	7
+redstone/gate-xnor.litematic	redstone	golden mirror	8	0	8

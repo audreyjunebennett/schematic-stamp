@@ -1,0 +1,245 @@
+"""
+One entry point for the whole pipeline: `npm run stamp -- <command>` (or `python tools/stamp.py <command>`).
+
+    doctor              check Python packages, Node, the Minecraft jar and the configured paths
+    sources             list import/sources.json and which sources are on disk and imported
+    import [id ...]     turn sources into library stamps (skips ones already imported; --force redoes them)
+    generate [name ...] make our own circuits and brewer variants from code (in order; skips steps whose input is missing)
+    build               previews -> thumbnails -> catalog and guides -> web assets (only what changed)
+    check               redstone lint and every test
+
+Each step runs the existing tool script, so every tool still works on its own; see docs/pipeline.md.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import stamp_config
+
+REPO = stamp_config.REPO
+TOOLS = REPO / "tools"
+IMPORT = REPO / "import"
+LIBRARY = REPO / "library"
+MANIFEST = IMPORT / "sources.json"
+
+
+def run(script: str, *args: object, cwd: Path = REPO) -> bool:
+    """Run a tool script with this interpreter; True when it succeeds."""
+    command = [sys.executable, str(TOOLS / script), *[str(a) for a in args]]
+    print(f"\n$ {' '.join(command[1:])}", flush=True)
+    env = {**os.environ, "PYTHONPATH": str(TOOLS)}
+    return subprocess.run(command, cwd=cwd, env=env).returncode == 0
+
+
+def load_sources() -> list[dict]:
+    return json.loads(MANIFEST.read_text(encoding="utf-8"))["sources"]
+
+
+def source_folder(source: dict) -> Path:
+    """Where a source's files are: a path in stamp.config.json sources.<id>, else import/<folder>."""
+    override = (stamp_config.load().get("sources") or {}).get(source["id"])
+    return Path(override) if override else IMPORT / source["folder"]
+
+
+def imported(source: dict) -> bool:
+    """Whether the stamps a source makes are already in the library."""
+    if source.get("items"):
+        return all((LIBRARY / source["category"] / item["id"] / "schematic.schem").is_file() for item in source["items"])
+    marker = source.get("marker") or source.get("category")
+    if not marker:
+        return False
+    if "/" in marker:
+        return (LIBRARY / marker / "schematic.schem").is_file()
+    return any((LIBRARY / marker).glob("*/schematic.schem"))
+
+
+def cmd_doctor(_: argparse.Namespace) -> int:
+    problems = 0
+
+    def report(ok: bool, what: str, fix: str = "") -> None:
+        nonlocal problems
+        problems += 0 if ok else 1
+        print(f"  {'ok ' if ok else 'NO '} {what}" + ("" if ok or not fix else f"\n       {fix}"))
+
+    print("Python")
+    report(sys.version_info >= (3, 11), f"Python {sys.version.split()[0]}", "Use Python 3.11 or newer (3.13 is tested)")
+    for module, package in [("nbtlib", "nbtlib"), ("numpy", "numpy"), ("PIL", "pillow"), ("glm", "PyGLM"), ("moderngl", "moderngl")]:
+        report(importlib.util.find_spec(module) is not None, f"{package}", f"pip install -r tools/requirements.txt")
+    print("Programs")
+    report(shutil.which("node") is not None, "Node.js", "Install Node 20+ (for the web viewer)")
+    print("Paths (stamp.config.json or environment)")
+    jar = stamp_config.minecraft_jar()
+    report(jar.is_file(), f"Minecraft client jar: {jar}", "Set minecraftJar in stamp.config.json (copy stamp.config.example.json)")
+    profile = stamp_config.game_profile()
+    report(profile is not None and profile.is_dir(), f"Game profile: {profile or 'not set'}",
+           "Optional: set gameProfile to install the mod and read in-game icons")
+    print("Library")
+    stamps = sum(1 for _ in LIBRARY.glob("*/*/schematic.schem"))
+    report(stamps > 0, f"{stamps} stamps in library/", "Add sources to import/ and run: npm run stamp -- import")
+    return 1 if problems else 0
+
+
+def cmd_sources(_: argparse.Namespace) -> int:
+    rows = [("id", "format", "paid", "on disk", "imported")]
+    for source in load_sources():
+        rows.append((source["id"], source["format"], "yes" if source.get("paid") else "",
+                     "yes" if source_folder(source).exists() else "-", "yes" if imported(source) else "-"))
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    for row in rows:
+        print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)))
+    print(f"\nFiles go in import/<folder>/ as listed in {MANIFEST.relative_to(REPO)}; see import/README.md.")
+    return 0
+
+
+def import_source(source: dict, force: bool) -> bool:
+    folder = source_folder(source)
+    if not folder.exists():
+        print(f"skip {source['id']}: {folder} is not there")
+        return True
+    category = source.get("category", "")
+    fmt = source["format"]
+    if source.get("items"):
+        ok = True
+        tool = {"litematic": "litematic_to_schem.py", "legacy-schematic": "legacy_schematic_to_schem.py",
+                "structure-nbt": "structure_to_schem.py"}[fmt]
+        for item in source["items"]:
+            if not force and (LIBRARY / category / item["id"] / "schematic.schem").is_file():
+                print(f"skip {item['id']}: already in the library (--force to redo)")
+                continue
+            args = [folder / item["file"], "--category", category, "--id", item["id"], "--name", item["name"]]
+            if item.get("source") or source.get("url"):
+                args += ["--source", item.get("source") or source["url"]]
+            if fmt != "litematic" and (item.get("author") or source.get("author")):
+                args += ["--author", item.get("author") or source["author"]]
+            ok = run(tool, *args) and ok
+        return ok
+    if not force and imported(source):
+        print(f"skip {source['id']}: already imported (--force to redo)")
+        return True
+    if fmt == "schem-folders":
+        return run("extract_library.py", "--source", folder, "--all")
+    if fmt == "world":
+        ok = run("world_to_schem.py", folder, "--category", category)
+        if ok and "house-names" in source.get("then", []):
+            ok = run("house_names.py", "--categories", category)
+        return ok
+    if fmt == "cubiq":
+        return run("import_cubiq.py", folder)
+    if fmt == "layout":
+        return all(run("layout_to_stamp.py", layout) for layout in sorted(folder.glob("*.txt")))
+    print(f"skip {source['id']}: no importer for format {fmt!r}")
+    return False
+
+
+def cmd_import(args: argparse.Namespace) -> int:
+    sources = load_sources()
+    unknown = set(args.ids) - {s["id"] for s in sources}
+    if unknown:
+        print(f"Unknown source(s): {', '.join(sorted(unknown))}. Run: npm run stamp -- sources")
+        return 2
+    chosen = [s for s in sources if not args.ids or s["id"] in args.ids]
+    ok = all([import_source(source, args.force) for source in chosen])
+    return 0 if ok else 1
+
+
+# Our own stamps, made from code, in the order they depend on each other: (name, script, args, needs).
+GENERATORS: list[tuple[str, str, list[str], str | None]] = [
+    ("circuits", "build_circuits.py", [], None),
+    ("sculk-range", "sculk_range.py", [], None),
+    ("cubiq-fixes", "fix_hidden_stairs.py", [], "redstone/redstone-hidden-stairs"),
+    ("cubiq-fixes", "fix_sugarcane.py", [], "redstone/redstone-sugarcane-observer"),
+    ("ports", "circuit_ports.py", [], None),
+    ("silver-call", "silver_call.py", [], "redstone/redstone-brewing-tower-button"),
+    ("silver-call", "silver_call_row.py", ["3"], "redstone/redstone-silver-call"),
+    ("silver-call", "silver_call_row.py", ["3", "--compact"], "redstone/redstone-silver-call"),
+    ("silver-call", "silver_call_row.py", ["3", "--shared-lift"], "redstone/redstone-silver-call"),
+    ("silver-call", "silver_call_bank.py", ["3"], "redstone/redstone-brewing-tower-button"),
+    ("silver-call", "silver_row_tubes.py", [], "redstone/redstone-brewing-row-3"),
+    ("silver-call", "sculk_bays.py", [], None),
+    ("brewer-notes", "brewer_setup.py", [], "redstone/redstone-brewing-tower"),
+]
+
+
+def cmd_generate(args: argparse.Namespace) -> int:
+    names = {name for name, *_ in GENERATORS}
+    if args.list:
+        for name, script, extra, needs in GENERATORS:
+            print(f"{name:13} {script} {' '.join(extra)}" + (f"   (needs {needs})" if needs else ""))
+        return 0
+    unknown = set(args.names) - names
+    if unknown:
+        print(f"Unknown generator(s): {', '.join(sorted(unknown))}. Known: {', '.join(sorted(names))}")
+        return 2
+    ok = True
+    for name, script, extra, needs in GENERATORS:
+        if args.names and name not in args.names:
+            continue
+        if needs and not (LIBRARY / needs / "schematic.schem").is_file():
+            print(f"skip {script}: needs library/{needs}, which is not imported")
+            continue
+        ok = run(script, *extra) and ok
+    return 0 if ok else 1
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    steps = [
+        ("previews", "render_ingame_preview.py", ["--library", *([] if args.force else ["--only-stale"])]),
+        ("thumbnails", "make_thumbs.py", ["--force"] if args.force else []),
+        ("catalog", "shopping_list.py", ["--all"]),
+        ("web-assets", "export_web_assets.py", []),
+    ]
+    for name, script, extra in steps:
+        if args.only and name not in args.only:
+            continue
+        if args.category and name in ("previews", "thumbnails"):
+            extra = [*extra, "--category", args.category]
+        if not run(script, *extra):
+            print(f"\nbuild stopped at {name}")
+            return 1
+    return 0
+
+
+def cmd_check(_: argparse.Namespace) -> int:
+    ok = run("redstone_lint.py", "--category", "redstone")
+    print("\n$ unittest discover tools", flush=True)
+    ok = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(TOOLS), "-p", "test_*.py"],
+                        cwd=TOOLS).returncode == 0 and ok
+    npm = shutil.which("npm")
+    if npm:
+        print("\n$ npm test --prefix web", flush=True)
+        ok = subprocess.run([npm, "test", "--prefix", str(REPO / "web")], cwd=REPO).returncode == 0 and ok
+    return 0 if ok else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="stamp", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("doctor", help="check the setup").set_defaults(func=cmd_doctor)
+    sub.add_parser("sources", help="list sources and what is imported").set_defaults(func=cmd_sources)
+    p = sub.add_parser("import", help="import sources into library/")
+    p.add_argument("ids", nargs="*", help="source ids (default: every source on disk)")
+    p.add_argument("--force", action="store_true", help="import again over existing stamps")
+    p.set_defaults(func=cmd_import)
+    p = sub.add_parser("generate", help="make our own stamps from code")
+    p.add_argument("names", nargs="*", help="generator names (default: all)")
+    p.add_argument("--list", action="store_true", help="list the generators and what each needs")
+    p.set_defaults(func=cmd_generate)
+    p = sub.add_parser("build", help="previews, thumbnails, catalog and web assets")
+    p.add_argument("--only", nargs="*", choices=["previews", "thumbnails", "catalog", "web-assets"])
+    p.add_argument("--category", help="previews and thumbnails for one category only")
+    p.add_argument("--force", action="store_true", help="redo every preview and thumbnail")
+    p.set_defaults(func=cmd_build)
+    sub.add_parser("check", help="redstone lint and all tests").set_defaults(func=cmd_check)
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

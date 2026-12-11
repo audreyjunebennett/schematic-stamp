@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""
+Build the HTML stamp book and printable category lists from library stamps.
+
+Each stamp uses build/library/<category>/<id>/preview_0.png … preview_3.png and
+the stamp's materials.json (falling back to counting schematic.schem).
+
+Writes:
+  <repo>/guides/index.html     stamp book (tabs, grid pager, preview pager)
+  <repo>/guides/catalog.js     stamp data for the book
+  <repo>/guides/lists.html     printable category index
+  <repo>/guides/<category>.html
+  <repo>/web/public/catalog.json  stamp data for the 3D viewer
+
+Usage:
+  py -3.13 tools/shopping_list.py
+  py -3.13 tools/shopping_list.py --category boats
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import shutil
+from pathlib import Path
+
+from stamp_cache import StampCache
+
+from schem_io import (
+    generated,
+    CATALOGS,
+    DEFAULT_JAR,
+    display_name,
+    iter_library_stamps,
+    load_schem,
+    materials_for_schem,
+    slug_to_name,
+)
+
+REPO = Path(__file__).resolve().parent.parent
+DEFAULT_LIBRARY = REPO / "library"
+DEFAULT_GUIDES = REPO / "guides"
+WEB_CATALOG = REPO / "web" / "public" / "catalog.json"
+BOOK_TEMPLATE = Path(__file__).resolve().parent / "stamp_book.html"
+PREVIEW_COUNT = 4
+
+
+def preview_href(guides_dir: Path, stamp_dir: Path, index: int = 0) -> str:
+    preview = generated(stamp_dir, f"preview_{index}.png")
+    return Path(os.path.relpath(preview, start=guides_dir)).as_posix()
+
+
+def stamp_name(stamp_dir: Path) -> str:
+    stamp_json = stamp_dir / "stamp.json"
+    if stamp_json.is_file():
+        data = json.loads(stamp_json.read_text(encoding="utf-8"))
+        name = data.get("name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return slug_to_name(stamp_dir.name)
+
+
+def stamp_tags(stamp_dir: Path) -> list[str]:
+    stamp_json = stamp_dir / "stamp.json"
+    if not stamp_json.is_file():
+        return []
+    data = json.loads(stamp_json.read_text(encoding="utf-8"))
+    tags = data.get("tags")
+    if isinstance(tags, list):
+        return [str(tag) for tag in tags if str(tag).strip()]
+    return []
+
+
+def stamp_materials(stamp_dir: Path, jar: Path) -> list[dict[str, object]]:
+    materials_path = generated(stamp_dir, "materials.json")
+    if materials_path.is_file():
+        data = json.loads(materials_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            items = data.get("items", [])
+        else:
+            items = data
+        rows: list[dict[str, object]] = []
+        if isinstance(items, list):
+            for row in items:
+                if not isinstance(row, dict):
+                    continue
+                item_id = str(row.get("id", ""))
+                name = str(row.get("name") or display_name(item_id, {}))
+                count = int(row.get("count", 0))
+                if not count:
+                    continue
+                same = next((r for r in rows if r["id"] == item_id), None)
+                if same:
+                    same["count"] = int(same["count"]) + count
+                else:
+                    rows.append({"id": item_id, "name": name, "count": count})
+        if rows:
+            return rows
+    schem = stamp_dir / "schematic.schem"
+    return [
+        {"id": row.get("id", ""), "name": row["name"], "count": row["count"]}
+        for row in materials_for_schem(schem, jar)
+    ]
+
+
+def stamp_rows(stamp_dir: Path, jar: Path) -> list[tuple[str, int]]:
+    return [(str(row["name"]), int(row["count"])) for row in stamp_materials(stamp_dir, jar)]
+
+
+def stamp_size(stamp_dir: Path) -> tuple[int, int, int]:
+    width, height, length, _arr, _idx = load_schem(stamp_dir / "schematic.schem")
+    return width, height, length
+
+
+def write_category_html(
+    out_path: Path,
+    category: str,
+    cards: list[dict],
+) -> None:
+    title = category.replace("_", " ").title()
+    parts = [
+        "<!DOCTYPE html>",
+        "<html lang='en'><head><meta charset='utf-8'>",
+        f"<title>{html.escape(title)} — building guides</title>",
+        "<style>",
+        "body{margin:0;background:#1b1d22;color:#ece6d8;font:15px/1.4 Segoe UI,Tahoma,sans-serif}",
+        "header{padding:20px 24px 8px} h1{margin:0 0 6px;font-size:28px;color:#f0d78c}",
+        "a{color:#9ecbff} .meta{color:#aaa}",
+        ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px;padding:16px 24px 40px}",
+        ".card{background:#262a32;border:1px solid #3a404c;border-radius:10px;overflow:hidden}",
+        ".card img{width:100%;display:block;background:#111;image-rendering:pixelated}",
+        ".card h2{font-size:14px;margin:10px 12px 6px;color:#fff;word-break:break-word}",
+        ".card ol{margin:0 12px 14px;padding-left:22px;color:#d9d2c5}",
+        ".card li{margin:1px 0} .count{color:#f0d78c;font-variant-numeric:tabular-nums}",
+        "</style></head><body>",
+        "<header>",
+        f"<h1>{html.escape(title)}</h1>",
+        f"<p class='meta'><a href='index.html'>Stamp book</a> · "
+        f"<a href='lists.html'>All categories</a> · {len(cards)} builds · "
+        "lists are survival items, most blocks first</p>",
+        "</header><div class='grid'>",
+    ]
+    for card in cards:
+        parts.append("<article class='card'>")
+        parts.append(
+            f"<img loading='lazy' src='{html.escape(card['img'])}' alt='{html.escape(card['stem'])}'>"
+        )
+        parts.append(f"<h2>{html.escape(card['title'])}</h2>")
+        parts.append(
+            f"<p class='meta' style='margin:0 12px 8px'>Size {card['size']} · {card['total']} items</p>"
+        )
+        parts.append("<ol>")
+        for name, count in card["rows"]:
+            parts.append(
+                f"<li><span class='count'>{count}</span> {html.escape(name)}</li>"
+            )
+        parts.append("</ol></article>")
+    parts.append("</div></body></html>")
+    out_path.write_text("\n".join(parts), encoding="utf-8")
+
+
+def write_lists_html(out_path: Path, summary: list[tuple[str, int]]) -> None:
+    parts = [
+        "<!DOCTYPE html>",
+        "<html lang='en'><head><meta charset='utf-8'>",
+        "<title>Schematic building guides</title>",
+        "<style>",
+        "body{margin:40px auto;max-width:720px;background:#1b1d22;color:#ece6d8;",
+        "font:16px/1.5 Segoe UI,Tahoma,sans-serif}",
+        "h1{color:#f0d78c} a{color:#9ecbff} li{margin:8px 0}",
+        "</style></head><body>",
+        "<h1>Schematic building guides</h1>",
+        "<p><a href='index.html'>Open the stamp book</a> for paged previews. "
+        "These pages are printable picture + shopping lists from <code>library/</code>.</p>",
+        "<ul>",
+    ]
+    for category, count in summary:
+        label = category.replace("_", " ").title()
+        parts.append(
+            f"<li><a href='{html.escape(category)}.html'>{html.escape(label)}</a> ({count})</li>"
+        )
+    parts.append("</ul></body></html>")
+    out_path.write_text("\n".join(parts), encoding="utf-8")
+
+
+def slim_record(record: dict) -> dict:
+    """Index entry: everything else is derived from category + id or loaded on demand."""
+    slim = {
+        "id": record["id"],
+        "category": record["category"],
+        "name": record["name"],
+        "size": record["size"],
+    }
+    tags = [t for t in record.get("tags") or [] if t != record["category"]]
+    if tags:
+        slim["tags"] = tags
+    return slim
+
+
+def write_catalog_js(
+    out_path: Path,
+    categories: list[str],
+    stamps: list[dict],
+    library_base: str = "../library",
+) -> None:
+    """Book index (no materials) plus guides/catalog/<category>.js material packs.
+
+    The book opens from file://, so material packs are plain scripts it injects
+    when a category tab is first shown.
+    """
+    payload = {
+        "categories": categories,
+        "libraryBase": library_base,
+        "stamps": [slim_record(r) for r in stamps],
+    }
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    out_path.write_text(f"window.STAMP_CATALOG = {body};\n", encoding="utf-8")
+
+    pack_dir = out_path.parent / "catalog"
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    for category in categories:
+        names: dict[str, str] = {}
+        rows: dict[str, list] = {}
+        for r in stamps:
+            if r["category"] != category:
+                continue
+            rows[r["id"]] = [[m["id"], m["count"]] for m in r.get("materials") or []]
+            for m in r.get("materials") or []:
+                names[m["id"]] = m["name"]
+        pack = json.dumps({"names": names, "stamps": rows}, ensure_ascii=False, separators=(",", ":"))
+        (pack_dir / f"{category}.js").write_text(
+            f"(window.STAMP_MATERIALS = window.STAMP_MATERIALS || {{}})[{json.dumps(category)}] = {pack};\n",
+            encoding="utf-8",
+        )
+
+
+def write_catalog_json(out_path: Path, categories: list[str], stamps: list[dict]) -> None:
+    """Viewer index; the viewer fetches /library/<category>/<id>/materials.json on select."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"categories": categories, "stamps": [slim_record(r) for r in stamps]}
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def web_stamp_record(record: dict) -> dict:
+    category = str(record["category"])
+    stamp_id = str(record["id"])
+    copied = dict(record)
+    copied["previews"] = [f"/library/{category}/{stamp_id}/preview_{index}.png" for index in range(PREVIEW_COUNT)]
+    copied["schem"] = f"/library/{category}/{stamp_id}/schematic.schem"
+    return copied
+
+
+def write_book_html(out_path: Path) -> None:
+    shutil.copyfile(BOOK_TEMPLATE, out_path)
+
+
+def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) -> dict:
+    materials = stamp_materials(stamp_dir, jar)
+    width, height, length = stamp_size(stamp_dir)
+    return {
+        "id": stamp_dir.name,
+        "category": category,
+        "name": stamp_name(stamp_dir),
+        "tags": stamp_tags(stamp_dir),
+        "size": f"{width}×{height}×{length}",
+        "previews": [preview_href(guides_dir, stamp_dir, index) for index in range(PREVIEW_COUNT)],
+        "schem": Path(os.path.relpath(stamp_dir / "schematic.schem", start=guides_dir)).as_posix(),
+        "materials": materials,
+    }
+
+
+def process_category(
+    library: Path,
+    guides_dir: Path,
+    category: str,
+    jar: Path,
+    cache: StampCache | None = None,
+) -> list[dict]:
+    stamps = iter_library_stamps(library, category)
+    if not stamps:
+        print(f"skip {category}: no library stamps")
+        return []
+    records: list[dict] = []
+    cards: list[dict] = []
+    for stamp_dir in stamps:
+        if cache is None:
+            record = stamp_record(guides_dir, category, stamp_dir, jar)
+        else:
+            files = [stamp_dir / "stamp.json", generated(stamp_dir, "materials.json"), stamp_dir / "schematic.schem"]
+            record = cache.get(f"{guides_dir.resolve().as_posix()}|{category}/{stamp_dir.name}", files,
+                               lambda: stamp_record(guides_dir, category, stamp_dir, jar))
+        records.append(record)
+        rows = [(str(row["name"]), int(row["count"])) for row in record["materials"]]
+        cards.append(
+            {
+                "stem": record["id"],
+                "title": record["name"],
+                "img": record["previews"][0],
+                "size": record["size"],
+                "total": sum(count for _, count in rows),
+                "rows": rows,
+            }
+        )
+    write_category_html(guides_dir / f"{category}.html", category, cards)
+    print(f"{category}: {len(stamps)} stamps")
+    return records
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="HTML stamp book and building guides from library stamps.")
+    parser.add_argument("--category", help="One catalog folder (e.g. boats)")
+    parser.add_argument("--all", action="store_true", help="Every catalog folder")
+    parser.add_argument("--library", type=Path, default=DEFAULT_LIBRARY)
+    parser.add_argument("--out", type=Path, default=DEFAULT_GUIDES, help="HTML output directory")
+    parser.add_argument("--jar", type=Path, default=DEFAULT_JAR)
+    args = parser.parse_args()
+    if not args.all and not args.category:
+        args.all = True
+
+    guides_dir = args.out
+    guides_dir.mkdir(parents=True, exist_ok=True)
+    categories = list(CATALOGS) if args.all else [args.category]
+    summary: list[tuple[str, int]] = []
+    records: list[dict] = []
+    with StampCache("guide-records") as cache:
+        for category in categories:
+            category_records = process_category(args.library, guides_dir, category, args.jar, cache)
+            if category_records:
+                summary.append((category, len(category_records)))
+                records.extend(category_records)
+        print(f"stamps: {cache.summary()}")
+    if summary:
+        category_names = [name for name, _count in summary]
+        write_book_html(guides_dir / "index.html")
+        library_base = Path(os.path.relpath(args.library, start=guides_dir)).as_posix()
+        write_catalog_js(guides_dir / "catalog.js", category_names, records, library_base)
+        write_lists_html(guides_dir / "lists.html", summary)
+        write_catalog_json(WEB_CATALOG, category_names, records)
+    print(f"Done: {len(records)} stamps. Open {guides_dir / 'index.html'}")
+
+
+if __name__ == "__main__":
+    main()

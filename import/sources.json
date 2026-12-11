@@ -1,0 +1,174 @@
+{
+  "$comment": "Where every imported stamp comes from. The files themselves go in import/<folder>/ and are never committed. Run `npm run stamp -- sources` to see which are present.",
+  "sources": [
+    {
+      "id": "girl-powers",
+      "name": "Girl Powers II harbour pack",
+      "author": "",
+      "url": "",
+      "licence": "purchased",
+      "paid": true,
+      "format": "schem-folders",
+      "folder": "girl-powers/schematics",
+      "note": "One sub-folder of .schem files per category (barrels, boats, …). Point stamp.config.json sources.girl-powers at the pack's schematics folder instead of copying it.",
+      "marker": "barrels"
+    },
+    {
+      "id": "fantasy-houses",
+      "name": "Fantasy House Pack FULL",
+      "licence": "purchased",
+      "paid": true,
+      "format": "world",
+      "folder": "Fantasy House Pack FULL [1.20-1.21]",
+      "category": "fantasy_houses",
+      "then": [
+        "house-names"
+      ]
+    },
+    {
+      "id": "medieval-houses",
+      "name": "Medieval House Pack v3",
+      "licence": "purchased",
+      "paid": true,
+      "format": "world",
+      "folder": "Medieval House Pack v3 World",
+      "category": "medieval_houses",
+      "then": [
+        "house-names"
+      ]
+    },
+    {
+      "id": "modern-houses",
+      "name": "Modern House Pack",
+      "licence": "purchased",
+      "paid": true,
+      "format": "world",
+      "folder": "Modern House Pack World [1.21]",
+      "category": "modern_houses",
+      "then": [
+        "house-names"
+      ]
+    },
+    {
+      "id": "japanese-houses",
+      "name": "Japanese house pack",
+      "licence": "purchased",
+      "paid": true,
+      "format": "world",
+      "folder": "japanesehousepack",
+      "category": "japanese_houses",
+      "then": [
+        "house-names"
+      ]
+    },
+    {
+      "id": "cubiq",
+      "name": "Cubiq circuit library",
+      "author": "Cubiq Team",
+      "url": "https://launcher.cubiq.studio",
+      "licence": "unknown",
+      "paid": false,
+      "format": "cubiq",
+      "folder": "cubiq",
+      "category": "redstone",
+      "note": "Each circuit's export from https://launcher.cubiq.studio/v1/circuits/<id>/export?format=nbt and format=json.",
+      "marker": "redstone/redstone-and-gate"
+    },
+    {
+      "id": "planetminecraft-dropper-elevator",
+      "name": "Reliable dropper elevator",
+      "author": "zipsi",
+      "url": "https://www.planetminecraft.com/project/reliable-dropper-elevator/",
+      "licence": "unknown",
+      "paid": false,
+      "format": "legacy-schematic",
+      "folder": "planetminecraft",
+      "category": "redstone",
+      "items": [
+        {
+          "file": "reliable-dropper-elevator.schematic",
+          "id": "redstone-reliable-dropper-elevator",
+          "name": "Reliable Dropper Elevator"
+        }
+      ]
+    },
+    {
+      "id": "klausmond-elevators",
+      "name": "Klausmond's 3 Item Elevators, drawn from the video",
+      "author": "Klausmond",
+      "url": "https://www.youtube.com/watch?v=92T7TlKTTwA",
+      "licence": "design from a public video",
+      "paid": false,
+      "format": "layout",
+      "folder": "handbuilt",
+      "category": "redstone",
+      "note": "Hand-drawn layer layouts (.txt) rebuilt from the video; each file carries its own id, name and source.",
+      "marker": "redstone/redstone-observer-dropper-elevator"
+    },
+    {
+      "id": "abfielder-brewer",
+      "name": "Simple auto potion brewer",
+      "author": "Carnage808OG",
+      "url": "https://abfielder.com/Products/ProductDetails.php?id=2475",
+      "licence": "purchased",
+      "paid": true,
+      "format": "litematic",
+      "folder": "abfielder",
+      "category": "redstone",
+      "items": [
+        {
+          "file": "simple-auto-potion-brewer.litematic",
+          "id": "redstone-brewer-original",
+          "name": "Auto Potion Brewer (original)"
+        }
+      ]
+    },
+    {
+      "id": "ingame",
+      "name": "Your own in-game saves",
+      "licence": "private",
+      "paid": false,
+      "format": "litematic",
+      "folder": "ingame",
+      "category": "redstone",
+      "note": "Builds saved with Litematica in your own world. The brewers are built from the abfielder brewer, the lifts from Klausmond's video. The library stamps made from them were edited afterwards (supports, variants, notes), so importing again skips stamps that already exist.",
+      "items": [
+        {
+          "file": "auto-brewer.litematic",
+          "id": "redstone-auto-brewer",
+          "name": "Auto Brewer (in-game save)",
+          "author": "Carnage808OG",
+          "source": "https://abfielder.com/Products/ProductDetails.php?id=2475"
+        },
+        {
+          "file": "auto-brewer-clean.litematic",
+          "id": "redstone-auto-brewer-clean",
+          "name": "Auto Brewer, clean (in-game save)",
+          "author": "Carnage808OG",
+          "source": "https://abfielder.com/Products/ProductDetails.php?id=2475"
+        },
+        {
+          "file": "auto-brewer-complete.litematic",
+          "id": "redstone-brewer-chest",
+          "name": "Chest Brewer",
+          "author": "Carnage808OG",
+          "source": "https://abfielder.com/Products/ProductDetails.php?id=2475"
+        },
+        {
+          "file": "bluelift.litematic",
+          "id": "redstone-bubble-elevator",
+          "name": "Bubble Elevator",
+          "author": "Klausmond",
+          "source": "https://www.youtube.com/watch?v=92T7TlKTTwA"
+        },
+        {
+          "file": "silverlift.litematic",
+          "id": "redstone-silent-dropper-elevator",
+          "name": "Silent Dropper Elevator",
+          "author": "Klausmond",
+          "source": "https://www.youtube.com/watch?v=92T7TlKTTwA"
+        }
+      ]
+    }
+  ]
+}

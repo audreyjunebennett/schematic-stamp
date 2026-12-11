@@ -1,0 +1,14 @@
+{
+	"required": true,
+	"package": "net.lynnv.schematicstamp.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"GameRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

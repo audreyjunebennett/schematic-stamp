@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stamp Book</title>
+<style>
+:root {
+  --bg: #12141a;
+  --panel: #1b1d22;
+  --panel-2: #262a32;
+  --line: #3a404c;
+  --gold: #f0d78c;
+  --text: #ece6d8;
+  --muted: #9a9488;
+  --link: #9ecbff;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 "Segoe UI", Tahoma, sans-serif;
+}
+.wrap {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.book {
+  width: min(1080px, 100%);
+  height: min(680px, calc(100vh - 48px));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: 132px 1fr 340px;
+  overflow: hidden;
+  box-shadow: 0 18px 50px rgba(0,0,0,.45);
+}
+.tabs {
+  background: #16181e;
+  border-right: 1px solid var(--line);
+  padding: 12px 8px;
+  overflow: auto;
+}
+.tabs h1 {
+  margin: 0 6px 12px;
+  font-size: 13px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.tab {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  padding: 7px 8px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+.tab:hover { background: var(--panel-2); }
+.tab.active {
+  background: var(--panel-2);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.tab .count { color: var(--muted); float: right; }
+.browse {
+  padding: 14px 16px 12px;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  min-width: 0;
+  min-height: 0;
+}
+.tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.tools input {
+  flex: 1;
+  background: #111318;
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+}
+.grid-label { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.grid-scroll { overflow: auto; min-height: 0; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  align-content: start;
+}
+.cell {
+  background: var(--panel-2);
+  border: 1px solid #2d323c;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  aspect-ratio: 1;
+}
+.cell.selected { outline: 2px solid var(--gold); outline-offset: -2px; }
+.cell img { width: 100%; height: 100%; object-fit: cover; background: #111; display: block; }
+.star {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+.star:hover, .star.active { border-color: var(--gold); color: var(--gold); }
+.page {
+  position: relative;
+  border-left: 1px solid var(--line);
+  padding: 14px 16px 12px;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  min-height: 0;
+}
+.page h2 { margin: 0 0 6px; font-size: 16px; color: var(--gold); font-weight: 600; }
+.page-scroll { min-height: 0; overflow: auto; padding-bottom: 52px; }
+#page-body img {
+  width: 100%;
+  display: block;
+  background: #111;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+.materials-list { margin: 8px 0 0; padding: 0 0 8px 22px; }
+.materials-list li { margin: 3px 0; }
+.count { color: var(--gold); font-variant-numeric: tabular-nums; }
+.meta { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+.page-actions {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+}
+.page-actions button { box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+.empty-msg { color: #f66; padding: 24px 4px; }
+.lists { color: var(--muted); font-size: 12px; margin: 12px 6px 0; }
+.lists a { color: var(--link); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="book">
+    <nav class="tabs" id="tabs"></nav>
+    <section class="browse">
+      <div class="tools">
+        <input id="search" type="search" placeholder="Search" autocomplete="off">
+      </div>
+      <p class="grid-label" id="grid-label">0</p>
+      <div class="grid-scroll">
+        <div class="grid" id="grid"></div>
+      </div>
+    </section>
+    <section class="page">
+      <div>
+        <h2 id="stamp-title">Select a stamp</h2>
+        <p class="meta" id="stamp-meta"></p>
+      </div>
+      <div class="page-scroll" id="page-scroll">
+        <div id="page-body"></div>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="star" id="star">Star</button>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="catalog.js"></script>
+<script>
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+const STORE = "schematic-stamp-book";
+const catalog = window.STAMP_CATALOG || { categories: [], stamps: [] };
+const LIBRARY = catalog.libraryBase || "../library";
+for (const stamp of catalog.stamps) {
+  const base = `${LIBRARY}/${encodeURIComponent(stamp.category)}/${encodeURIComponent(stamp.id)}`;
+  stamp.tags = stamp.tags || [stamp.category];
+  stamp.previews = [0, 1, 2, 3].map((i) => `${base}/preview_${i}.png`);
+  stamp.schem = `${base}/schematic.schem`;
+  stamp.thumb = `${base}/thumb.webp`;
+}
+
+// Materials live in catalog/<category>.js, injected the first time a stamp needs them.
+const packRequests = {};
+function materialsFor(stamp) {
+  const pack = (window.STAMP_MATERIALS || {})[stamp.category];
+  if (pack) {
+    return (pack.stamps[stamp.id] || []).map(([id, count]) => ({ id, count, name: pack.names[id] || id }));
+  }
+  if (!packRequests[stamp.category]) {
+    packRequests[stamp.category] = true;
+    const script = document.createElement("script");
+    script.src = `catalog/${encodeURIComponent(stamp.category)}.js`;
+    script.onload = () => renderPage();
+    document.head.appendChild(script);
+  }
+  return null;
+}
+const state = {
+  tab: catalog.categories[0] || "boats",
+  search: "",
+  selectedId: "",
+  favorites: [],
+};
+
+function loadState() {
+  try {
+    Object.assign(state, JSON.parse(localStorage.getItem(STORE) || "{}"));
+  } catch (e) { /* ignore */ }
+  const hash = location.hash.replace(/^#\/?/, "");
+  if (hash) {
+    const [tab, id] = hash.split("/");
+    if (tab) state.tab = decodeURIComponent(tab);
+    if (id) state.selectedId = decodeURIComponent(id);
+  }
+}
+
+function saveState() {
+  localStorage.setItem(STORE, JSON.stringify({
+    tab: state.tab,
+    search: state.search,
+    selectedId: state.selectedId,
+    favorites: state.favorites,
+  }));
+  const hash = state.selectedId
+    ? `#/${encodeURIComponent(state.tab)}/${encodeURIComponent(state.selectedId)}`
+    : `#/${encodeURIComponent(state.tab)}`;
+  if (location.hash !== hash) history.replaceState(null, "", hash);
+}
+
+function label(tab) {
+  if (tab === "favorites") return "Favorites";
+  return tab.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function visibleStamps() {
+  const q = state.search.trim().toLowerCase();
+  return catalog.stamps.filter((stamp) => {
+    if (state.tab === "favorites") {
+      if (!state.favorites.includes(stamp.id)) return false;
+    } else if (stamp.category !== state.tab) {
+      return false;
+    }
+    if (!q) return true;
+    const hay = `${stamp.name} ${stamp.id} ${(stamp.tags || []).join(" ")}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function selectedStamp() {
+  return catalog.stamps.find((stamp) => stamp.id === state.selectedId) || null;
+}
+
+function renderTabs() {
+  const nav = document.getElementById("tabs");
+  const counts = Object.fromEntries(catalog.categories.map((cat) => [cat, 0]));
+  for (const stamp of catalog.stamps) counts[stamp.category] = (counts[stamp.category] || 0) + 1;
+  const tabs = ["favorites", ...catalog.categories];
+  nav.innerHTML = `<h1>Stamp Book</h1>` + tabs.map((tab) => {
+    const count = tab === "favorites" ? state.favorites.length : (counts[tab] || 0);
+    const active = tab === state.tab ? " active" : "";
+    return `<button type="button" class="tab${active}" data-tab="${tab}">${label(tab)} <span class="count">${count}</span></button>`;
+  }).join("") + `<p class="lists"><a href="http://localhost:5174">Live 3D viewer</a><br><a href="lists.html">Printable lists</a></p>`;
+  nav.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.tab = btn.dataset.tab;
+      render();
+    });
+  });
+}
+
+function renderGrid() {
+  const stamps = visibleStamps();
+  if (stamps.length && !stamps.some((s) => s.id === state.selectedId)) {
+    state.selectedId = stamps[0].id;
+  }
+  const grid = document.getElementById("grid");
+  grid.innerHTML = stamps.map((stamp) => {
+    const selected = stamp.id === state.selectedId ? " selected" : "";
+    const src = stamp.thumb || (stamp.previews && stamp.previews[0]) || "";
+    return `<button type="button" class="cell${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name)}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></button>`;
+  }).join("") || `<p class="empty-msg">No stamps in this tab</p>`;
+  grid.querySelectorAll(".cell[data-id]").forEach((cell) => {
+    cell.addEventListener("click", () => {
+      state.selectedId = cell.dataset.id;
+      render();
+      document.getElementById("page-scroll").scrollTop = 0;
+    });
+  });
+  document.getElementById("grid-label").textContent = `${label(state.tab)}  ${stamps.length}`;
+}
+
+function renderPage() {
+  const stamp = selectedStamp();
+  const title = document.getElementById("stamp-title");
+  const meta = document.getElementById("stamp-meta");
+  const body = document.getElementById("page-body");
+  const star = document.getElementById("star");
+  if (!stamp) {
+    title.textContent = "Select a stamp";
+    meta.textContent = "";
+    body.innerHTML = `<p class="empty-msg">No stamps in this tab</p>`;
+    star.classList.remove("active");
+    return;
+  }
+  title.textContent = stamp.name;
+  const materials = materialsFor(stamp);
+  const total = (materials || []).reduce((sum, row) => sum + (row.count || 0), 0);
+  const items = materials ? `${total} items` : "loading materials…";
+  meta.textContent = stamp.size ? `Size ${stamp.size} · ${items}` : items;
+  const starred = state.favorites.includes(stamp.id);
+  star.classList.toggle("active", starred);
+  star.textContent = starred ? "Starred" : "Star";
+  star.onclick = () => {
+    if (starred) state.favorites = state.favorites.filter((id) => id !== stamp.id);
+    else state.favorites = [...state.favorites, stamp.id];
+    render();
+  };
+  const images = (stamp.previews || []).map((src, index) =>
+    src ? `<img src="${esc(src)}" alt="${esc(stamp.name)} view ${index + 1}">` : ""
+  ).join("");
+  const rows = (materials || []).map(
+    (row) => `<li><span class="count">${row.count}</span> ${esc(row.name)}</li>`
+  ).join("");
+  body.innerHTML = `${images}<ol class="materials-list">${rows || "<li>No materials</li>"}</ol>`;
+}
+
+function render() {
+  renderTabs();
+  renderGrid();
+  renderPage();
+  saveState();
+}
+
+document.getElementById("search").addEventListener("input", (event) => {
+  state.search = event.target.value;
+  render();
+});
+
+loadState();
+document.getElementById("search").value = state.search || "";
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { filterStamps, groupMaterials, hydrateCatalog, label, nextLibraryIndex, stackSize, stackText } from "./stampBook";
+import { rowWindow } from "./virtualGrid";
+
+describe("stampHud", () => {
+  it("windows only the rows near the viewport", () => {
+    // 3000 rows of 100px, viewport 400px scrolled to row 50, overscan 3
+    assert.deepEqual(rowWindow(5000, 400, 100, 3000, 3), [47, 57]);
+    assert.deepEqual(rowWindow(0, 400, 100, 3000, 3), [0, 7]);
+    assert.deepEqual(rowWindow(299_700, 400, 100, 3000, 3), [2994, 2999]);
+    assert.deepEqual(rowWindow(0, 400, 100, 0, 3), [0, -1]);
+  });
+
+  it("hydrates slim catalog entries into library URLs", () => {
+    const catalog = hydrateCatalog({
+      categories: ["japanese_houses"],
+      stamps: [{ id: "japanese-houses-0001-x-249-z-1546", category: "japanese_houses", name: "J 1", size: "33×29×43" }],
+    });
+    const stamp = catalog.stamps[0];
+    assert.equal(stamp.schem, "/library/japanese_houses/japanese-houses-0001-x-249-z-1546/schematic.schem");
+    assert.equal(stamp.previews.length, 4);
+    assert.equal(stamp.previews[3], "/library/japanese_houses/japanese-houses-0001-x-249-z-1546/preview_3.png");
+    assert.deepEqual(stamp.tags, ["japanese_houses"]);
+    assert.deepEqual(stamp.materials, []);
+  });
+
+  it("searches everything at the top level and only the open category inside one", () => {
+    const { stamps } = hydrateCatalog({
+      categories: ["redstone", "boats"],
+      stamps: [
+        { id: "silver-brewer", category: "redstone", name: "Silver Brewer" },
+        { id: "silver-sloop", category: "boats", name: "Silver Sloop" },
+        { id: "clock", category: "redstone", name: "Clock" },
+      ],
+    });
+    const ids = (tab: string, q: string, fav: string[] = []) => filterStamps(stamps, tab, q, fav).map((s) => s.id);
+    assert.deepEqual(ids("", "silver"), ["silver-brewer", "silver-sloop"]);
+    assert.deepEqual(ids("redstone", "silver"), ["silver-brewer"]);
+    assert.deepEqual(ids("redstone", ""), ["silver-brewer", "clock"]);
+    assert.deepEqual(ids("", "boats"), ["silver-sloop"]);
+    assert.deepEqual(ids("favorites", "silver", ["silver-sloop", "clock"]), ["silver-sloop"]);
+  });
+
+  it("counts stacks by how far each item stacks", () => {
+    assert.equal(stackSize("minecraft:hopper"), 64);
+    assert.equal(stackSize("minecraft:oak_sign"), 16);
+    assert.equal(stackSize("minecraft:bucket"), 16);
+    assert.equal(stackSize("minecraft:water_bucket"), 1);
+    assert.equal(stackSize("minecraft:red_bed"), 1);
+    assert.equal(stackText(63, 64), "");
+    assert.equal(stackText(64, 64), "1 stack");
+    assert.equal(stackText(133, 64), "2 stacks + 5");
+    assert.equal(stackText(20, 16), "1 stack + 4");
+    assert.equal(stackText(3, 1), "");
+  });
+
+  it("labels favorites first and title-cases categories", () => {
+    assert.equal(label("favorites"), "Favorites");
+    assert.equal(label("fish_drying"), "Fish Drying");
+    assert.equal(label("details"), "Details");
+  });
+
+  it("moves selection through a 4-column library grid", () => {
+    assert.equal(nextLibraryIndex(-1, 9, "ArrowRight"), 0);
+    assert.equal(nextLibraryIndex(-1, 9, "ArrowLeft"), 8);
+    assert.equal(nextLibraryIndex(0, 9, "ArrowRight"), 1);
+    assert.equal(nextLibraryIndex(0, 9, "ArrowLeft"), null);
+    assert.equal(nextLibraryIndex(5, 9, "ArrowLeft"), 4);
+    assert.equal(nextLibraryIndex(5, 9, "ArrowRight"), 6);
+    assert.equal(nextLibraryIndex(5, 9, "ArrowUp"), 1);
+    assert.equal(nextLibraryIndex(5, 9, "ArrowDown"), null);
+    assert.equal(nextLibraryIndex(1, 9, "ArrowDown"), 5);
+    assert.equal(nextLibraryIndex(8, 9, "ArrowRight"), null);
+  });
+
+  it("groups materials as exact, carries power, then any solid block", () => {
+    const groups = groupMaterials([
+      { id: "minecraft:quartz_bricks", name: "Quartz Bricks", count: 1, role: "any" },
+      { id: "minecraft:dropper", name: "Dropper", count: 10 },
+      { id: "minecraft:smooth_stone", name: "Smooth Stone", count: 11, role: "power" },
+      { id: "minecraft:hopper", name: "Hopper", count: 3 },
+    ]);
+    assert.deepEqual(
+      groups.map((group) => [group.role, group.rows.map((row) => row.name)]),
+      [
+        [undefined, ["Dropper", "Hopper"]],
+        ["power", ["Smooth Stone"]],
+        ["any", ["Quartz Bricks"]],
+      ],
+    );
+  });
+});

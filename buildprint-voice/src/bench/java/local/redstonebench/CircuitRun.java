@@ -1,0 +1,543 @@
+package local.redstonebench;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.DaylightDetectorBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.ObserverBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+
+/** One circuit's tests, compiled to steps and advanced one game tick at a time. */
+public final class CircuitRun {
+	static final int SETTLE_TICKS = 60;
+	static final int TRUTH_ROW_TICKS = 30;
+
+	private interface Step {
+		/** Returns true once the step is finished. */
+		boolean tick();
+
+		String describe();
+	}
+
+	private final String id;
+	private final ServerLevel level;
+	private final BlockPos origin;
+	private final int[] size;
+	private final Map<String, BlockPos> ports = new LinkedHashMap<>();
+	private final Map<String, String> kinds = new LinkedHashMap<>();
+	private final Deque<Step> steps = new ArrayDeque<>();
+	private final List<Map<String, Object>> failures = new ArrayList<>();
+	private final Map<String, List<String>> timeline = new LinkedHashMap<>();
+	private final Map<String, Integer> last = new LinkedHashMap<>();
+	private final Map<String, Integer> marks = new LinkedHashMap<>();
+	private final Map<String, ArmorStand> standing = new LinkedHashMap<>();
+	private int tick;
+	private int stepIndex;
+	private int stepCount;
+
+	/** @param size the box (x, y, z) from {@code origin} that failure snapshots cover */
+	public CircuitRun(String id, ServerLevel level, BlockPos origin, int[] size, JsonObject circuit) {
+		this.id = id;
+		this.level = level;
+		this.origin = origin;
+		this.size = size;
+		for (JsonElement e : circuit.getAsJsonArray("ports")) {
+			JsonObject port = e.getAsJsonObject();
+			String name = port.get("name").getAsString();
+			ports.put(name, origin.offset(port.get("x").getAsInt(), port.get("y").getAsInt(), port.get("z").getAsInt()));
+			kinds.put(name, port.get("kind").getAsString());
+		}
+		for (JsonElement test : circuit.getAsJsonArray("tests")) compile(test.getAsJsonObject());
+		stepCount = steps.size();
+	}
+
+	public String id() {
+		return id;
+	}
+
+	public boolean passed() {
+		return failures.isEmpty();
+	}
+
+	public void settle() {
+		steps.addFirst(wait(SETTLE_TICKS, "let the circuit settle"));
+		stepCount = steps.size();
+	}
+
+	/** Advances one game tick; returns true while steps remain. */
+	public boolean tick() {
+		if (steps.isEmpty()) return false;
+		tick++;
+		watch();
+		while (!steps.isEmpty()) {
+			if (!steps.peekFirst().tick()) return true;
+			steps.removeFirst();
+			stepIndex++;
+		}
+		for (ArmorStand stand : standing.values()) stand.discard();
+		standing.clear();
+		return false;
+	}
+
+	private void watch() {
+		for (Map.Entry<String, BlockPos> port : ports.entrySet()) {
+			if (!"output".equals(kinds.get(port.getKey()))) continue;
+			int value = read(port.getKey());
+			Integer before = last.put(port.getKey(), value);
+			if (before == null || before != value) timeline.computeIfAbsent(port.getKey(), k -> new ArrayList<>()).add(tick + ":" + value);
+		}
+	}
+
+	private void compile(JsonObject test) {
+		if (test.has("truth")) {
+			JsonObject truth = test.getAsJsonObject("truth");
+			List<String> in = strings(truth.getAsJsonArray("in"));
+			List<String> out = strings(truth.getAsJsonArray("out"));
+			int ticks = truth.has("ticks") ? truth.get("ticks").getAsInt() : TRUTH_ROW_TICKS;
+			for (JsonElement row : truth.getAsJsonArray("rows")) {
+				String[] sides = row.getAsString().split(":");
+				Map<String, Integer> set = new LinkedHashMap<>();
+				Map<String, Integer> expect = new LinkedHashMap<>();
+				for (int i = 0; i < in.size(); i++) set.put(in.get(i), Character.digit(sides[0].charAt(i), 16));
+				for (int i = 0; i < out.size(); i++) expect.put(out.get(i), Character.digit(sides[1].charAt(i), 16));
+				steps.add(set(set));
+				steps.add(wait(ticks, "wait " + ticks + " ticks"));
+				steps.add(expect(expect, "row " + row.getAsString()));
+			}
+		}
+		if (test.has("steps")) for (JsonElement e : test.getAsJsonArray("steps")) compileStep(e.getAsJsonObject());
+	}
+
+	private void compileStep(JsonObject step) {
+		if (step.has("set")) steps.add(set(values(step.getAsJsonObject("set"))));
+		else if (step.has("run")) steps.add(wait(step.get("run").getAsInt(), "run " + step.get("run").getAsInt() + " ticks"));
+		else if (step.has("expect")) steps.add(expect(values(step.getAsJsonObject("expect")), "expect " + step.get("expect")));
+		else if (step.has("press")) steps.add(once("press " + step.get("press").getAsString(), () -> press(step.get("press").getAsString())));
+		else if (step.has("bump")) steps.add(once("bump " + step.get("bump").getAsString(), () -> bump(step.get("bump").getAsString())));
+		else if (step.has("mark")) steps.add(once("mark " + step.get("mark").getAsString(), () -> marks.put(step.get("mark").getAsString(), read(step.get("mark").getAsString()))));
+		else if (step.has("changed")) steps.add(changed(values(step.getAsJsonObject("changed"))));
+		else if (step.has("count")) steps.add(count(step.getAsJsonObject("count")));
+		else if (step.has("window")) steps.add(window(step.getAsJsonObject("window")));
+		else if (step.has("seen")) steps.add(seen(values(step.getAsJsonObject("seen")), step.has("ticks") ? step.get("ticks").getAsInt() : 60));
+		else if (step.has("give")) steps.add(once("give " + step.get("give") + " to " + step.get("at").getAsString(),
+				() -> give(step.get("at").getAsString(), step.get("give").getAsString(), step.has("amount") ? step.get("amount").getAsInt() : 1,
+						step.has("stacks") && step.get("stacks").getAsBoolean())));
+		else if (step.has("drops")) steps.add(once("drops near " + step.get("drops").getAsString(), () -> drops(step.get("drops").getAsString())));
+		else if (step.has("items")) steps.add(items(step.getAsJsonObject("items"), step.has("ticks") ? step.get("ticks").getAsInt() : 0));
+		else if (step.has("vibrate")) steps.add(once("vibrate " + step.get("vibrate").getAsString() + " at " + step.get("at").getAsString(),
+				() -> vibrate(step.get("vibrate").getAsString(), step.get("at").getAsString())));
+		else steps.add(once("unknown step " + step, () -> fail("unknown step " + step, null, null)));
+	}
+
+	private Step once(String text, Runnable action) {
+		return new Step() {
+			public boolean tick() {
+				action.run();
+				return true;
+			}
+
+			public String describe() {
+				return text;
+			}
+		};
+	}
+
+	private Step wait(int ticks, String text) {
+		return new Step() {
+			int left = ticks;
+
+			public boolean tick() {
+				return --left <= 0;
+			}
+
+			public String describe() {
+				return text;
+			}
+		};
+	}
+
+	private Step set(Map<String, Integer> values) {
+		return once("set " + values, () -> values.forEach(this::set));
+	}
+
+	private Step expect(Map<String, Integer> values, String text) {
+		return once(text, () -> values.forEach((port, want) -> {
+			int got = read(port);
+			if (got != want) fail(text + ": " + port + " should be " + want + " but is " + got, want, got);
+		}));
+	}
+
+	/** Puts {@code amount} single items into the container at a port, one per empty slot, the way a hopper would. */
+	/** Puts {@code amount} items into empty slots: one per slot, or full stacks when {@code stacks} is set. */
+	private void give(String name, String item, int amount, boolean stacks) {
+		if (!(level.getBlockEntity(port(name)) instanceof Container container)) {
+			fail("give: " + name + " is not a container", "container", level.getBlockState(port(name)).toString());
+			return;
+		}
+		var kind = BuiltInRegistries.ITEM.getValue(Identifier.parse(item));
+		for (int slot = 0; slot < container.getContainerSize() && amount > 0; slot++) {
+			if (!container.getItem(slot).isEmpty()) continue;
+			int n = stacks ? Math.min(amount, kind.getDefaultMaxStackSize()) : 1;
+			container.setItem(slot, new ItemStack(kind, n));
+			amount -= n;
+		}
+		container.setChanged();
+		if (amount > 0) fail("give: " + name + " had no room for " + amount + " more " + item, 0, amount);
+	}
+
+	/** Reports every loose item within 4 blocks of a port, with its position relative to the circuit. */
+	private void drops(String name) {
+		BlockPos at = port(name);
+		var box = new net.minecraft.world.phys.AABB(at).inflate(4);
+		StringBuilder found = new StringBuilder();
+		for (var item : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box)) {
+			found.append(item.getItem().getCount()).append(' ').append(BuiltInRegistries.ITEM.getKey(item.getItem().getItem()).getPath())
+					.append(String.format(" at %.2f,%.2f,%.2f; ", item.getX() - at.getX(), item.getY() - at.getY(), item.getZ() - at.getZ()));
+		}
+		for (BlockPos pos : BlockPos.betweenClosed(at.offset(-6, -6, -6), at.offset(6, 6, 6))) {
+			if (!(level.getBlockEntity(pos) instanceof Container c) || c.isEmpty()) continue;
+			found.append("[").append(pos.getX() - at.getX()).append(',').append(pos.getY() - at.getY()).append(',').append(pos.getZ() - at.getZ()).append(": ");
+			for (int i = 0; i < c.getContainerSize(); i++) {
+				ItemStack it = c.getItem(i);
+				if (!it.isEmpty()) found.append(i).append('=').append(it.getCount()).append(BuiltInRegistries.ITEM.getKey(it.getItem()).getPath()).append(' ');
+			}
+			found.append("] ");
+		}
+		fail("drops near " + name + ": " + (found.isEmpty() ? "none" : found), "", found.toString());
+	}
+
+	private int items(String name) {
+		if (!(level.getBlockEntity(port(name)) instanceof Container container)) return -1;
+		int total = 0;
+		for (int slot = 0; slot < container.getContainerSize(); slot++) total += container.getItem(slot).getCount();
+		return total;
+	}
+
+	/** Waits up to {@code ticks} for every listed container's item count to be in its [min, max], then checks them. */
+	private Step items(JsonObject spec, int ticks) {
+		Map<String, int[]> want = new LinkedHashMap<>();
+		for (String key : spec.keySet()) {
+			JsonArray range = spec.getAsJsonArray(key);
+			want.put(key, new int[] {range.get(0).getAsInt(), range.get(1).getAsInt()});
+		}
+		return new Step() {
+			int left = ticks;
+
+			public boolean tick() {
+				boolean ok = want.entrySet().stream().allMatch(e -> {
+					int n = items(e.getKey());
+					return n >= e.getValue()[0] && n <= e.getValue()[1];
+				});
+				if (ok) return true;
+				if (left-- > 0) return false;
+				want.forEach((port, range) -> {
+					int n = items(port);
+					if (n < range[0] || n > range[1]) fail("items: " + port + " holds " + n + ", want " + range[0] + ".." + range[1], range[0], n);
+				});
+				return true;
+			}
+
+			public String describe() {
+				return "items " + spec + " within " + ticks + " ticks";
+			}
+		};
+	}
+
+	private Step changed(Map<String, Integer> values) {
+		return once("changed " + values, () -> values.forEach((port, want) -> {
+			int now = read(port);
+			int was = marks.getOrDefault(port, now);
+			int got = now != was ? 1 : 0;
+			marks.put(port, now);
+			if (got != want) fail("changed: " + port + (want == 1 ? " should have flipped but stayed " : " should have stayed but flipped to ") + now, want, got);
+		}));
+	}
+
+	private Step count(JsonObject spec) {
+		String out = spec.get("out").getAsString();
+		int ticks = spec.get("ticks").getAsInt();
+		JsonArray on = spec.has("on") ? spec.getAsJsonArray("on") : null;
+		JsonArray toggles = spec.has("toggles") ? spec.getAsJsonArray("toggles") : null;
+		return new Step() {
+			int left = ticks;
+			int onTicks;
+			int flips;
+			Integer previous;
+
+			public boolean tick() {
+				int value = read(out) > 0 ? 1 : 0;
+				if (value == 1) onTicks++;
+				if (previous != null && previous != value) flips++;
+				previous = value;
+				if (--left > 0) return false;
+				if (on != null && (onTicks < on.get(0).getAsInt() || onTicks > on.get(1).getAsInt()))
+					fail(describe() + ": " + out + " was on for " + onTicks + " ticks", on.toString(), onTicks);
+				if (toggles != null && (flips < toggles.get(0).getAsInt() || flips > toggles.get(1).getAsInt()))
+					fail(describe() + ": " + out + " switched " + flips + " times", toggles.toString(), flips);
+				return true;
+			}
+
+			public String describe() {
+				return "count " + out + " over " + ticks + " ticks" + (on != null ? ", on " + on : "") + (toggles != null ? ", switches " + toggles : "");
+			}
+		};
+	}
+
+	/** Counts how often each of several outputs switches during one window: {"ticks": 80, "toggles": {"H1": [2, 2], "H2": [0, 0]}}. */
+	private Step window(JsonObject spec) {
+		int ticks = spec.get("ticks").getAsInt();
+		JsonObject toggles = spec.getAsJsonObject("toggles");
+		return new Step() {
+			int left = ticks;
+			final Map<String, Integer> flips = new LinkedHashMap<>();
+			final Map<String, Integer> previous = new LinkedHashMap<>();
+
+			public boolean tick() {
+				for (String out : toggles.keySet()) {
+					int value = read(out) > 0 ? 1 : 0;
+					Integer was = previous.put(out, value);
+					if (was != null && was != value) flips.merge(out, 1, Integer::sum);
+				}
+				if (--left > 0) return false;
+				for (String out : toggles.keySet()) {
+					JsonArray range = toggles.getAsJsonArray(out);
+					int got = flips.getOrDefault(out, 0);
+					if (got < range.get(0).getAsInt() || got > range.get(1).getAsInt())
+						fail(describe() + ": " + out + " switched " + got + " times", range.toString(), got);
+				}
+				return true;
+			}
+
+			public String describe() {
+				return "window " + ticks + " ticks " + toggles;
+			}
+		};
+	}
+
+	/** Watches several outputs for a while: 1 means it must come on at least once, 0 that it must never come on. */
+	private Step seen(Map<String, Integer> want, int ticks) {
+		return new Step() {
+			int left = ticks;
+			final Map<String, Integer> onTicks = new LinkedHashMap<>();
+
+			public boolean tick() {
+				for (String out : want.keySet()) if (read(out) > 0) onTicks.merge(out, 1, Integer::sum);
+				if (--left > 0) return false;
+				want.forEach((out, w) -> {
+					int got = onTicks.getOrDefault(out, 0) > 0 ? 1 : 0;
+					if (got != w) fail(describe() + ": " + out + (w == 1 ? " never came on" : " came on for " + onTicks.get(out) + " ticks"), w, got);
+				});
+				return true;
+			}
+
+			public String describe() {
+				return "seen " + want + " over " + ticks + " ticks";
+			}
+		};
+	}
+
+	private void fail(String message, Object expected, Object actual) {
+		Map<String, Object> f = new LinkedHashMap<>();
+		f.put("tick", tick);
+		f.put("step", stepIndex);
+		f.put("message", message);
+		if (expected != null) f.put("expected", expected);
+		if (actual != null) f.put("actual", actual);
+		f.put("blocks", snapshot());
+		failures.add(f);
+	}
+
+	/** Every block with state in the circuit's box at this moment, as "x,y,z block[props]" relative to the stamp. */
+	private List<String> snapshot() {
+		List<String> out = new ArrayList<>();
+		for (int y = 0; y < size[1]; y++)
+			for (int z = 0; z < size[2]; z++)
+				for (int x = 0; x < size[0]; x++) {
+					BlockState state = level.getBlockState(origin.offset(x, y, z));
+					if (state.isAir() || state.getProperties().isEmpty() && !state.is(Blocks.MOVING_PISTON)) continue;
+					out.add(x + "," + y + "," + z + " " + state.toString().replace("Block{minecraft:", "").replace("}", ""));
+				}
+		return out;
+	}
+
+	private BlockPos port(String name) {
+		BlockPos pos = ports.get(name);
+		if (pos == null) throw new IllegalArgumentException(id + " has no port " + name);
+		return pos;
+	}
+
+	/** Puts an input port into the given value, using the part the way a player would. */
+	private void set(String name, int value) {
+		BlockPos pos = port(name);
+		BlockState state = level.getBlockState(pos);
+		Block block = state.getBlock();
+		BlockEntity entity = level.getBlockEntity(pos);
+		if (block instanceof LeverBlock lever) {
+			if (state.getValue(BlockStateProperties.POWERED) != (value > 0)) lever.pull(state, level, pos, null);
+		} else if (block instanceof ButtonBlock button) {
+			if (value > 0 && !state.getValue(BlockStateProperties.POWERED)) button.press(state, level, pos, null);
+		} else if (block instanceof BasePressurePlateBlock) {
+			stand(name, pos, value > 0);
+		} else if (block instanceof DaylightDetectorBlock) {
+			boolean inverted = state.getValue(BlockStateProperties.INVERTED);
+			boolean day = (value > 0) != inverted;
+			command("weather clear");
+			level.setRainLevel(0.0F);
+			level.setThunderLevel(0.0F);
+			command("time set " + (day ? "noon" : "midnight"));
+		} else if (entity instanceof Container container) {
+			fill(container, value);
+			entity.setChanged();
+			level.updateNeighbourForOutputSignal(pos, block);
+		} else {
+			fail("cannot set " + name + " (" + state + ")", value, null);
+		}
+	}
+
+	private void press(String name) {
+		BlockPos pos = port(name);
+		BlockState state = level.getBlockState(pos);
+		if (state.getBlock() instanceof ButtonBlock button) button.press(state, level, pos, null);
+		else if (state.getBlock() instanceof LeverBlock lever) lever.pull(state, level, pos, null);
+		else if (state.getBlock() instanceof BasePressurePlateBlock) stand(name, pos, true);
+		else fail("cannot press " + name + " (" + state + ")", null, null);
+	}
+
+	/**
+	 * Makes the part notice a change, as if something next to it moved or grew. A plant port means the plant grows into that
+	 * spot: a block already there is taken away silently first, so only the growth is seen.
+	 */
+	private void bump(String name) {
+		BlockPos pos = port(name);
+		BlockState state = level.getBlockState(pos);
+		if (state.getBlock() instanceof ObserverBlock) {
+			level.scheduleTick(pos, state.getBlock(), 2);
+		} else if (state.is(Blocks.SUGAR_CANE) || state.is(Blocks.BAMBOO) || state.is(Blocks.CACTUS) || state.isAir()) {
+			Block plant = state.isAir() ? level.getBlockState(pos.below()).getBlock() : state.getBlock();
+			if (!state.isAir()) level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+			level.setBlock(pos, plant.defaultBlockState(), Block.UPDATE_ALL);
+		} else {
+			for (Direction side : Direction.values()) level.neighborChanged(level.getBlockState(pos.relative(side)), pos.relative(side), state.getBlock(), null, false);
+		}
+	}
+
+	/**
+	 * Makes a vibration at a port the way the game would for that action, without needing the block: footsteps (step),
+	 * a chest opening or closing, a button or piston (block_activate / block_deactivate), a block changing or placed.
+	 */
+	private void vibrate(String event, String name) {
+		Holder<GameEvent> holder = switch (event) {
+			case "step" -> GameEvent.STEP;
+			case "container_open" -> GameEvent.CONTAINER_OPEN;
+			case "container_close" -> GameEvent.CONTAINER_CLOSE;
+			case "block_activate" -> GameEvent.BLOCK_ACTIVATE;
+			case "block_deactivate" -> GameEvent.BLOCK_DEACTIVATE;
+			case "block_change" -> GameEvent.BLOCK_CHANGE;
+			case "block_place" -> GameEvent.BLOCK_PLACE;
+			default -> null;
+		};
+		if (holder == null) fail("unknown vibration " + event, null, null);
+		else level.gameEvent((Entity) null, holder, port(name));
+	}
+
+	private void stand(String name, BlockPos pos, boolean on) {
+		ArmorStand current = standing.remove(name);
+		if (current != null) current.discard();
+		if (!on) return;
+		ArmorStand stand = new ArmorStand(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+		level.addFreshEntity(stand);
+		standing.put(name, stand);
+	}
+
+	/** Fills a container so a comparator reading it gives exactly {@code signal}. */
+	static void fill(Container container, int signal) {
+		container.clearContent();
+		if (signal <= 0) return;
+		int slots = container.getContainerSize();
+		int items = Math.max(1, (int) Math.ceil((signal - 1) / 14.0 * slots * 64));
+		for (int slot = 0; slot < slots && items > 0; slot++) {
+			int count = Math.min(64, items);
+			container.setItem(slot, new ItemStack(Items.COBBLESTONE, count));
+			items -= count;
+		}
+	}
+
+	private void command(String text) {
+		MinecraftServer server = level.getServer();
+		server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), text);
+	}
+
+	/** Reads a port as a number: 1/0 for lamps, pistons, hoppers and switches, dust and others by signal. */
+	public int read(String name) {
+		BlockPos pos = port(name);
+		BlockState state = level.getBlockState(pos);
+		if (state.hasProperty(BlockStateProperties.LIT) && state.is(Blocks.REDSTONE_LAMP)) return state.getValue(BlockStateProperties.LIT) ? 1 : 0;
+		if (state.hasProperty(BlockStateProperties.EXTENDED)) return state.getValue(BlockStateProperties.EXTENDED) ? 1 : 0;
+		if (state.is(Blocks.MOVING_PISTON)) return 1;
+		if (state.hasProperty(BlockStateProperties.POWER)) return state.getValue(BlockStateProperties.POWER) > 0 ? 1 : 0;
+		if (state.hasProperty(BlockStateProperties.ENABLED)) return state.getValue(BlockStateProperties.ENABLED) ? 1 : 0;
+		if (state.hasProperty(BlockStateProperties.POWERED)) return state.getValue(BlockStateProperties.POWERED) ? 1 : 0;
+		if (state.hasProperty(BlockStateProperties.LIT)) return state.getValue(BlockStateProperties.LIT) ? 1 : 0;
+		return level.getBestNeighborSignal(pos) > 0 ? 1 : 0;
+	}
+
+	public Map<String, Object> report() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("id", id);
+		out.put("passed", passed());
+		out.put("origin", List.of(origin.getX(), origin.getY(), origin.getZ()));
+		out.put("ticks", tick);
+		out.put("steps", stepCount);
+		out.put("failures", failures);
+		out.put("outputs", timeline);
+		return out;
+	}
+
+	public List<String> summary() {
+		List<String> lines = new ArrayList<>();
+		lines.add((passed() ? "PASS " : "FAIL ") + id);
+		for (Map<String, Object> f : failures) lines.add("    tick " + f.get("tick") + ": " + f.get("message"));
+		return lines;
+	}
+
+	private static List<String> strings(JsonArray array) {
+		List<String> out = new ArrayList<>();
+		for (JsonElement e : array) out.add(e.getAsString());
+		return out;
+	}
+
+	private static Map<String, Integer> values(JsonObject object) {
+		Map<String, Integer> out = new LinkedHashMap<>();
+		for (String key : object.keySet()) {
+			JsonElement v = object.get(key);
+			out.put(key, v.getAsJsonPrimitive().isNumber() ? v.getAsInt() : Integer.parseInt(v.getAsString(), 16));
+		}
+		return out;
+	}
+}

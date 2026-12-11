@@ -1,0 +1,32 @@
+{
+	"schemaVersion": 1,
+	"id": "schematic-stamp",
+	"version": "${version}",
+	"name": "Schematic Stamp",
+	"description": "Local-only client mod for placing purchased schematic stamps from a profile library folder.",
+	"authors": [
+		"lynnv"
+	],
+	"license": "CC0-1.0",
+	"environment": "client",
+	"entrypoints": {
+		"main": [
+			"net.lynnv.schematicstamp.SchematicStamp"
+		],
+		"client": [
+			"net.lynnv.schematicstamp.client.SchematicStampClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "schematic-stamp.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

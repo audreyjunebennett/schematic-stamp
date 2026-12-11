@@ -1,0 +1,101 @@
+/**
+ * Windowed rendering for the stamp library grid.
+ *
+ * Categories hold up to ~12k stamps. Putting every tile in the DOM makes tab
+ * switches expensive far beyond layout: the browser rebuilds its accessibility
+ * tree for every node, which stalled network requests for seconds. Only the
+ * rows near the viewport are rendered; padding keeps the scrollbar honest.
+ */
+export type VirtualGrid = {
+  /** Replace the items (e.g. new tab or search) and scroll to the top. */
+  setItems: (count: number) => void;
+  /** Re-render the current window (e.g. selection changed). */
+  refresh: () => void;
+  /** Scroll so item `index` is visible, then render. */
+  reveal: (index: number) => void;
+  /** First/last item index currently in the DOM. */
+  range: () => [number, number];
+};
+
+export function rowWindow(
+  scrollTop: number,
+  viewport: number,
+  rowHeight: number,
+  rows: number,
+  overscan: number,
+): [number, number] {
+  if (rows <= 0 || rowHeight <= 0) return [0, -1];
+  const first = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
+  const last = Math.min(rows - 1, Math.ceil((scrollTop + viewport) / rowHeight) + overscan);
+  return [first, last];
+}
+
+export function createVirtualGrid(
+  scroller: HTMLElement,
+  grid: HTMLElement,
+  columns: number,
+  renderTiles: (start: number, end: number) => string,
+  afterRender: () => void,
+  overscan = 3,
+): VirtualGrid {
+  let count = 0;
+  let shown: [number, number] = [0, -1];
+  let raf = 0;
+
+  function metrics() {
+    const style = getComputedStyle(grid);
+    const gap = parseFloat(style.rowGap || style.gap || "0") || 0;
+    const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    const tile = Math.max(1, (grid.clientWidth - padX - gap * (columns - 1)) / columns);
+    // Content above the grid in the same scroller (e.g. matching categories) shifts every row down.
+    const offset = grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    return { gap, rowHeight: tile + gap, offset };
+  }
+
+  function render(force = false): void {
+    const rows = Math.ceil(count / columns);
+    const { gap, rowHeight, offset } = metrics();
+    const top = Math.max(0, scroller.scrollTop - offset);
+    const [firstRow, lastRow] = rowWindow(top, scroller.clientHeight || 400, rowHeight, rows, overscan);
+    const start = firstRow * columns;
+    const end = Math.min(count, (lastRow + 1) * columns);
+    if (!force && start === shown[0] && end - 1 === shown[1]) return;
+    shown = [start, end - 1];
+    grid.style.paddingTop = `${firstRow * rowHeight}px`;
+    const after = Math.max(0, rows - lastRow - 1);
+    grid.style.paddingBottom = `${Math.max(0, after * rowHeight - (after ? 0 : gap))}px`;
+    grid.innerHTML = count ? renderTiles(start, end) : renderTiles(0, 0);
+    afterRender();
+  }
+
+  function schedule(): void {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      render();
+    });
+  }
+
+  scroller.addEventListener("scroll", schedule, { passive: true });
+  new ResizeObserver(() => render(true)).observe(scroller);
+
+  return {
+    setItems(next) {
+      count = next;
+      scroller.scrollTop = 0;
+      render(true);
+    },
+    refresh: () => render(true),
+    reveal(index) {
+      if (index < 0 || index >= count) return;
+      const { rowHeight, offset } = metrics();
+      const top = offset + Math.floor(index / columns) * rowHeight;
+      if (top < scroller.scrollTop) scroller.scrollTop = top;
+      else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) {
+        scroller.scrollTop = top + rowHeight - scroller.clientHeight;
+      }
+      render(true);
+    },
+    range: () => shown,
+  };
+}

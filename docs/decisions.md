@@ -1,0 +1,30 @@
+# Decisions
+
+Why things are the way they are. Gathered from the private repository's history (2026-08 to 2026-12) before the code moved to a fresh public repository.
+
+## Library and data
+
+- **Sources and generated files live apart.** `library/<category>/<id>/` holds only `schematic.schem` and `stamp.json`. Previews, `thumb.webp` and `materials.json` go to `build/library/<category>/<id>/` through `schem_io.generated()`. Anything outside the repo's `library/` (a scratch copy, a test library, an installed game folder) keeps the flat layout, so tests and the mod's installed library still work.
+- **Nobody else's schematics are committed.** Raw downloads go in `import/<source>/`, which git ignores; `import/sources.json` records where each came from. Tests that need real schematics skip themselves when the files are not on disk.
+- **Every input format gets its own importer** (Sponge `.schem`, Litematica, MCEdit `.schematic`, structure `.nbt`, showcase worlds, Cubiq exports, hand-drawn layouts), all writing the same stamp layout. `world_to_schem` and `anvil` also supply the schematic encoding the other importers reuse.
+- **Interchangeable blocks are marked, not replaced.** Materials split into blocks that must match exactly, plain solid blocks that touch redstone (`power`: any full solid block that carries power) and plain solid blocks that only give shape (`any`). The original block is kept and shown as "as built"; printed guides keep summed counts.
+- **Item frames load as pseudo-blocks** in both the Python reader and the viewer, so previews, the viewer and material lists all show them.
+- **Hand settings come from the schematic, setup steps from `stamp.json`.** Non-default block states (repeater delay, comparator mode, lectern page, container contents) are counted from the schematic; steps that can't be read from it (prime the bottle, load paper) are `setup` and `blockNotes` in `stamp.json`, written by `tools/brewer_setup.py`.
+
+## Redstone
+
+- **A stamp's circuit is checked twice:** statically by `tools/redstone_lint.py` (unsupported parts, parts on pistons, fading signal, diodes facing nothing, observers in a piston's path, ports and tests that don't match), then in a real game by the redstone bench (`buildprint-voice`, `gradlew runBench`), a headless GameTest server that places each circuit and runs the `tests` in its `stamp.json`.
+- **Designs are fixed until they work in game,** not kept as published. Hidden stairs and the sugar cane cell were redesigned. The brewers use a 1-tick clock repeater, a trapdoor holding the water and paper filler in the ingredient hopper. Parts with nothing under them get smooth stone (`add_supports.py`).
+- **The brewer's 3-bottle cycle depends on the 4-tick repeater.** With a delay of 1–3 ticks or no repeater, the dispenser fires only twice (bench result). The repeater's delay is therefore shown as a hand setting.
+- **Wires are routed to circuit ports:** `WireRouter` plans dust and repeaters from a new switch to a port and ends in a repeater when the port needs strong power. Ports declare how a wire may join; wireless ports need none.
+
+## Voice companion
+
+- **Voice phrasing is forgiving.** Filler words are ignored and misheard slot numbers are mapped. Commands queued while push-to-talk is held all run. House variants get speakable names ("calm mountain three").
+- **Placement prefers the water surface when aiming from above,** with explicit waterline placement and relative vertical moves.
+
+## Viewer
+
+- **The stamp grid is virtual:** categories hold up to ~12k stamps, and keeping every tile in the DOM stalled the browser (its accessibility tree rebuilds for every node). Only rows near the viewport render.
+- **Layout:** the left column chooses (Stamps panel with push navigation into a category, then Layers); the right column describes the open stamp (Shopping list / Settings, then Block info). Search covers all stamps at the top level and only the open category inside one.
+- **Arrow keys belong to the stamp grid,** so camera keys are WASD/QE.

@@ -1,0 +1,76 @@
+# gradle
+
+.gradle/
+build/
+out/
+classes/
+mod/.gradle/
+mod/build/
+mod/out/
+
+# eclipse
+
+*.launch
+
+# idea
+
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# vscode
+
+.settings/
+.vscode/
+bin/
+.classpath
+.project
+
+# fabric
+
+run/
+mod/run/
+
+# java
+
+hs_err_*.log
+replay_*.log
+*.hprof
+*.jfr
+
+# schematic-stamp local-only assets
+
+.venv/
+library/**/*.schem
+library/**/*.png
+node_modules/
+web/node_modules/
+web/dist/
+web/public/mc-assets/
+web/public/catalog.json
+
+# mod jars (keep gradle wrapper jar)
+
+*.jar
+!mod/gradle/wrapper/gradle-wrapper.jar
+.cache/
+
+# generated output: rebuild with the tools, never edit by hand
+
+__pycache__/
+*.pyc
+guides/
+library/**/materials.json
+library/**/thumb.webp
+buildprint-voice/redstone-full-pack/*-gallery.html
+
+# raw downloaded packs and worlds that stamps are extracted from
+
+import/*
+!import/README.md
+!import/sources.json
+
+# machine-specific paths (copy stamp.config.example.json)
+
+stamp.config.json

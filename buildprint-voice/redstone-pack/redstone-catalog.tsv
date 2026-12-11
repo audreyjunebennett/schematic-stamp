@@ -1,0 +1,62 @@
+redstone/copper-compass.litematic	redstone	copper compass	1	0	1
+redstone/silver-pulse.litematic	redstone	silver rocket	4	0	1
+redstone/amber-latch.litematic	redstone	amber latch	3	0	5
+redstone/blue-tally.litematic	redstone	blue counter	6	1	3
+redstone/golden-sum.litematic	redstone	golden ladder	6	1	4
+redstone/violet-pixel.litematic	redstone	violet pixel	11	1	12
+redstone/violet-brewer-1.schem	redstone	violet brewer 1	0	0	4
+redstone/violet-brewer-2.schem	redstone	violet brewer 2	0	0	4
+redstone/violet-brewer-3.schem	redstone	violet brewer 3	0	0	4
+redstone/yellow-lift.schem	redstone	yellow lift	3	0	5
+redstone/blue-lift.schem	redstone	blue lift	1	1	2
+redstone/gray-lift.schem	redstone	gray lift	1	0	2
+redstone/silver-lift.schem	redstone	silver lift	1	0	0
+redstone/silver-brewer.schem	redstone	silver brewer	0	0	4
+redstone/silver-brewer-2.schem	redstone	silver brewer 2	0	0	4
+redstone/silver-button.schem	redstone	silver button	2	0	6
+redstone/silver-alarm.schem	redstone	silver alarm	6	0	6
+redstone/silver-row-2.schem	redstone	silver row 2	0	0	4
+redstone/silver-row-3.schem	redstone	silver row 3	0	0	4
+redstone/silver-row-4.schem	redstone	silver row 4	0	0	4
+redstone/sculk-sideways.schem	redstone	sculk sideways	17	1	1
+redstone/sculk-vertical.schem	redstone	sculk vertical	2	18	1
+redstone/and-gate.schem	redstone	and gate	0	0	1
+redstone/auto-smelter.schem	redstone	auto smelter	0	0	0
+redstone/comparator-clock.schem	redstone	comparator clock	0	1	0
+redstone/fill-display.schem	redstone	fill display	2	0	0
+redstone/subtractor.schem	redstone	subtractor	0	0	0
+redstone/d-latch.schem	redstone	d latch	0	1	0
+redstone/dust-spiral.schem	redstone	dust spiral	0	0	0
+redstone/dust-staircase.schem	redstone	dust staircase	0	0	0
+redstone/edge-detector.schem	redstone	edge detector	0	1	0
+redstone/falling-edge.schem	redstone	falling edge	0	1	2
+redstone/hidden-stairs.schem	redstone	hidden stairs	1	1	0
+redstone/item-elevator.schem	redstone	item elevator	0	0	0
+redstone/item-filter.schem	redstone	item filter	1	2	2
+redstone/monoflop.schem	redstone	monoflop	0	1	0
+redstone/nand-gate.schem	redstone	nand gate	0	0	0
+redstone/night-light.schem	redstone	night light	0	1	0
+redstone/nor-gate.schem	redstone	nor gate	0	0	0
+redstone/not-gate.schem	redstone	not gate	0	1	0
+redstone/observer-clock.schem	redstone	observer clock	2	1	0
+redstone/or-gate.schem	redstone	or gate	0	1	0
+redstone/piston-door.schem	redstone	piston door	3	3	0
+redstone/pulse-extender.schem	redstone	pulse extender	0	1	0
+redstone/repeater-chain.schem	redstone	repeater chain	0	1	0
+redstone/repeater-clock.schem	redstone	repeater clock	0	1	0
+redstone/rs-latch.schem	redstone	rs latch	0	2	0
+redstone/slab-ladder.schem	redstone	slab ladder	0	0	0
+redstone/slime-platform.schem	redstone	slime platform	0	0	0
+redstone/sticky-piston.schem	redstone	sticky piston	0	0	0
+redstone/sugar-cane-cell.schem	redstone	sugar cane cell	1	2	2
+redstone/flip-flop.schem	redstone	flip flop	5	1	0
+redstone/copper-flip-flop.schem	redstone	copper flip flop	0	1	0
+redstone/torch-tower.schem	redstone	torch tower	0	0	1
+redstone/xor-gate.schem	redstone	xor gate	0	1	2
+redstone/sculk-bays.schem	redstone	sculk bays	0	0	3
+redstone/silver-call.schem	redstone	silver call	2	0	6
+redstone/silver-call-row.schem	redstone	silver call row	2	0	6
+redstone/silver-call-row-compact.schem	redstone	silver call row compact	2	0	6
+redstone/silver-call-row-one-lift.schem	redstone	silver call row one lift	2	0	6
+redstone/silver-call-bank.schem	redstone	silver call bank	2	0	6
+redstone/silver-row-tubes.schem	redstone	silver row tubes	2	0	6

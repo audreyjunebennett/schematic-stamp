@@ -1,0 +1,99 @@
+plugins { id 'net.fabricmc.fabric-loom' version "${loom_version}" }
+
+repositories { mavenCentral() }
+
+def buildPrint = file('test-instance/mods/buildprint-fabric-0.1.46+26.3.jar')
+def nestedLibraries = layout.buildDirectory.dir('buildprint-compile-libraries')
+def unpackBuildPrintLibraries = tasks.register('unpackBuildPrintLibraries', Copy) {
+    from({ zipTree(buildPrint) }) {
+        include 'META-INF/jars/voxelsprout-*.jar'
+    }
+    into nestedLibraries
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    compileOnly files(buildPrint)
+    compileOnly files(nestedLibraries.map { it.asFileTree })
+}
+tasks.named('compileJava') { dependsOn unpackBuildPrintLibraries }
+
+loom {
+    runs {
+        client {
+            runDir project.findProperty('memoryLabDir') ?: (project.hasProperty('fullRedstoneSmoke') ? 'full-redstone-test-instance' : project.hasProperty('gateSmoke') ? 'gate-test-instance' : project.hasProperty('snapshotSmoke') ? 'personal-validation-instance' : project.hasProperty('personalSmoke') ? 'personal-test-instance' : project.hasProperty('redstoneSmoke') ? 'redstone-test-instance' : project.hasProperty('placementBatch') ? 'placement-test-instance' : 'test-instance')
+            vmArg("-Dbuildprintvoice.helper=${projectDir}")
+            if (project.hasProperty('smoke') || project.hasProperty('placementBatch') || project.hasProperty('redstoneSmoke') || project.hasProperty('personalSmoke') || project.hasProperty('gateSmoke') || project.hasProperty('fullRedstoneSmoke')) vmArg('-Dbuildprintvoice.smoke=true')
+            if (project.hasProperty('placementBatch') || project.hasProperty('fullRedstoneSmoke')) vmArg('-Dbuildprintvoice.placementBatch=true')
+            if (project.hasProperty('redstoneSmoke')) vmArg('-Dbuildprintvoice.redstoneSmoke=true')
+            if (project.hasProperty('personalSmoke')) vmArg('-Dbuildprintvoice.personalSmoke=true')
+            if (project.hasProperty('snapshotSmoke')) vmArg('-Dbuildprintvoice.snapshotSmoke=true')
+            if (project.hasProperty('gateSmoke')) vmArg('-Dbuildprintvoice.gateSmoke=true')
+            if (project.hasProperty('fullRedstoneSmoke')) vmArg('-Dbuildprintvoice.fullRedstoneSmoke=true')
+            if (project.hasProperty('memoryLabDir')) {
+                vmArg("-Dbuildprintvoice.memoryLab=${project.property('memoryLabDir')}")
+                vmArg('-Dbuildprintvoice.smoke=true')
+                vmArg('-XX:+UseZGC')
+                vmArg('-Xmx4g')
+                vmArg('-XX:SoftMaxHeapSize=2g')
+                vmArg('-Xlog:gc*:file=gc.log:time,uptime,level,tags')
+                vmArg('-XX:StartFlightRecording=filename=allocations.jfr,settings=profile,dumponexit=true,maxsize=48m')
+            }
+            if (project.hasProperty('targetSmoke')) vmArg('-Dbuildprintvoice.targetSmoke=true')
+            if (project.hasProperty('capture')) vmArg('-Dbuildprintvoice.capture=true')
+            if (project.hasProperty('grounded')) vmArg('-Dbuildprintvoice.grounded=true')
+            if (project.hasProperty('speechFixtures')) vmArg('-Dbuildprintvoice.speechFixtures=true')
+            if (project.hasProperty('catalogSmoke')) vmArg('-Dbuildprintvoice.catalogSmoke=true')
+        }
+    }
+}
+java { sourceCompatibility = targetCompatibility = JavaVersion.VERSION_25 }
+
+
+
+sourceSets {
+    voiceCheck {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+def checkVoiceCommands = tasks.register('checkVoiceCommands', JavaExec) {
+    classpath = sourceSets.voiceCheck.runtimeClasspath
+    mainClass = 'local.buildprintvoice.VoiceCommandChecks'
+    if (project.hasProperty('speechFixtures')) args(file('test-instance/speech-fixtures'))
+}
+tasks.named('check') { dependsOn checkVoiceCommands }
+
+sourceSets {
+    bench {
+        java {
+            srcDir 'src/main/java'
+            include 'local/redstonebench/**', 'local/buildprintvoice/WireBenchTests.java', 'local/buildprintvoice/WireRouter.java'
+        }
+        compileClasspath += configurations.runtimeClasspath
+        runtimeClasspath += configurations.runtimeClasspath
+    }
+}
+
+loom {
+    mods {
+        redstonebench { sourceSet sourceSets.bench }
+    }
+    runs {
+        bench {
+            server()
+            name = 'Redstone bench'
+            source sourceSets.bench
+            runDir 'redstone-bench'
+            vmArg '-Dfabric-api.gametest'
+            vmArg "-Dfabric-api.gametest.report-file=${projectDir}/redstone-bench/junit.xml"
+            vmArg "-Dredstonebench.library=${project.findProperty('benchLibrary') ?: file('../library/redstone')}"
+            vmArg "-Dredstonebench.report=${projectDir}/redstone-bench/report.json"
+            if (project.hasProperty('benchOnly')) vmArg "-Dredstonebench.only=${project.property('benchOnly')}"
+            if (project.hasProperty('benchWires')) vmArg "-Dredstonebench.wires=${project.property('benchWires')}"
+        }
+    }
+}

@@ -1,0 +1,17 @@
+{
+	"key.category.schematic-stamp.stamp": "Schematic Stamp",
+	"key.schematic-stamp.open_book": "Open Stamp Book",
+	"key.schematic-stamp.cancel": "Cancel Stamp",
+	"key.schematic-stamp.lock": "Lock Stamp Ghost",
+	"modmenu.nameTranslation.schematic-stamp": "Schematic Stamp",
+	"modmenu.descriptionTranslation.schematic-stamp": "Local-only schematic stamp placement from a profile library folder.",
+	"screen.schematic-stamp.book": "Stamp Book",
+	"screen.schematic-stamp.search": "Search",
+	"screen.schematic-stamp.have_materials": "Have materials",
+	"screen.schematic-stamp.star": "Star",
+	"screen.schematic-stamp.place": "Place",
+	"screen.schematic-stamp.empty": "Select a stamp",
+	"screen.schematic-stamp.no_preview": "No preview",
+	"screen.schematic-stamp.view": "View %s",
+	"screen.schematic-stamp.materials": "Materials"
+}

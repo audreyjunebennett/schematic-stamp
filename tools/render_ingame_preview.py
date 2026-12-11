@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""
+Render a Sponge v2 .schem with vanilla Minecraft block models and textures.
+
+Uses the installed 26.2 client jar so newer blocks match the in-game look.
+Exports four separate preview PNGs (preview_0.png … preview_3.png).
+
+Usage:
+  py -3.13 render_ingame_preview.py --schem library/boats/foo/schematic.schem
+  py -3.13 render_ingame_preview.py --library --category boats
+  py -3.13 render_ingame_preview.py --library
+"""
+from __future__ import annotations
+
+import argparse
+import math
+from array import array
+from pathlib import Path
+
+import glm
+import moderngl
+import numpy as np
+from PIL import Image
+
+from mc_block_models import DEFAULT_JAR, MinecraftAssets, missing_texture
+from schem_io import CATALOGS, EMPTY_BLOCKS, generated_dir, idx_xyz, load_schem
+
+SKY = (0.47, 0.65, 1.0, 1.0)
+
+CULL_DELTA = {
+    "east": (1, 0, 0),
+    "west": (-1, 0, 0),
+    "up": (0, 1, 0),
+    "down": (0, -1, 0),
+    "south": (0, 0, 1),
+    "north": (0, 0, -1),
+}
+
+
+def camera_preset() -> list[tuple[glm.vec3, glm.vec3, float]]:
+    up_y = glm.vec3(0.0, 1.0, 0.0)
+    return [
+        (glm.vec3(1.15, 0.78, 1.05), up_y, 42.0),
+        (glm.vec3(-1.0, 0.92, 0.55), up_y, 40.0),
+        (glm.vec3(0.35, 0.55, -1.12), up_y, 41.0),
+        (glm.vec3(1.05, 1.02, -0.62), up_y, 39.0),
+    ]
+
+
+def base_name(state: str) -> str:
+    return state.split("[", 1)[0]
+
+
+def pack_atlas(
+    tex_ids: list[str],
+    assets: MinecraftAssets,
+) -> tuple[Image.Image, dict[str, tuple[float, float, float, float]]]:
+    unique = list(dict.fromkeys(tex_ids))
+    n = max(1, len(unique))
+    cols = max(1, int(math.ceil(math.sqrt(n))))
+    rows = int(math.ceil(n / cols))
+    cell = 16
+    atlas = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
+    uv_map: dict[str, tuple[float, float, float, float]] = {}
+    tw, th = atlas.size
+    for i, tex_id in enumerate(unique):
+        row, col = divmod(i, cols)
+        x0, y0 = col * cell, row * cell
+        if tex_id == "__missing__":
+            im = missing_texture()
+        else:
+            im = assets.load_texture(tex_id)
+        atlas.paste(im, (x0, y0))
+        uv_map[tex_id] = (x0 / tw, y0 / th, (x0 + cell) / tw, (y0 + cell) / th)
+    return atlas, uv_map
+
+
+def _cull_neighbor_ok(
+    face: str | None,
+    x: int,
+    y: int,
+    z: int,
+    width: int,
+    height: int,
+    length: int,
+    arr: array,
+    idx_to_name: dict[int, str],
+    assets: MinecraftAssets,
+) -> bool:
+    if not face or face not in CULL_DELTA:
+        return True
+    dx, dy, dz = CULL_DELTA[face]
+    nx, ny, nz = x + dx, y + dy, z + dz
+    if nx < 0 or ny < 0 or nz < 0 or nx >= width or ny >= height or nz >= length:
+        return True
+    nstate = idx_to_name[arr[idx_xyz(nx, ny, nz, width, length)]]
+    if base_name(nstate) in EMPTY_BLOCKS:
+        return True
+    return not assets.is_opaque(nstate)
+
+
+def build_ingame_mesh(
+    width: int,
+    height: int,
+    length: int,
+    arr: array,
+    idx_to_name: dict[int, str],
+    assets: MinecraftAssets,
+    uv_map: dict[str, tuple[float, float, float, float]],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    verts: list[tuple[float, float, float]] = []
+    uvs: list[tuple[float, float]] = []
+    cols: list[tuple[float, float, float]] = []
+    tris = ((0, 1, 2), (0, 2, 3))
+
+    for z in range(length):
+        for y in range(height):
+            for x in range(width):
+                state = idx_to_name[arr[idx_xyz(x, y, z, width, length)]]
+                if base_name(state) in EMPTY_BLOCKS:
+                    continue
+                for quad in assets.bake_quads(state):
+                    if quad.get("cull") and not _cull_neighbor_ok(
+                        quad["cull"],
+                        x,
+                        y,
+                        z,
+                        width,
+                        height,
+                        length,
+                        arr,
+                        idx_to_name,
+                        assets,
+                    ):
+                        continue
+                    u0, v0, u1, v1 = uv_map[quad["tex"]]
+                    ru, rv = u1 - u0, v1 - v0
+                    shade = quad["shade"]
+                    tr, tg, tb = quad["tint"]
+                    color = (tr * shade, tg * shade, tb * shade)
+                    q_uvs = []
+                    for uu, vv in quad["uvs"]:
+                        q_uvs.append((u0 + (uu / 16.0) * ru, v0 + (vv / 16.0) * rv))
+                    q_verts = [(px + x, py + y, pz + z) for px, py, pz in quad["verts"]]
+                    for a, b, c in tris:
+                        for k in (a, b, c):
+                            verts.append(q_verts[k])
+                            uvs.append(q_uvs[k])
+                            cols.append(color)
+
+    if not verts:
+        raise ValueError("No geometry (empty schematic?)")
+    return (
+        np.array(verts, dtype="f4"),
+        np.array(uvs, dtype="f4"),
+        np.array(cols, dtype="f4"),
+    )
+
+
+class ViewRenderer:
+    """Reuse one standalone GL context across a batch of schematics."""
+
+    def __init__(self, size: int) -> None:
+        self.size = size
+        self.ctx = moderngl.create_context(standalone=True)
+        depth = self.ctx.depth_texture((size, size))
+        color = self.ctx.texture((size, size), 4)
+        self.fbo = self.ctx.framebuffer(color_attachments=[color], depth_attachment=depth)
+        self.prog = self.ctx.program(
+            vertex_shader="""
+                #version 330
+                in vec3 in_pos;
+                in vec2 in_uv;
+                in vec3 in_col;
+                uniform mat4 u_mvp;
+                out vec2 v_uv;
+                out vec3 v_col;
+                void main() {
+                    v_uv = in_uv;
+                    v_col = in_col;
+                    gl_Position = u_mvp * vec4(in_pos, 1.0);
+                }
+            """,
+            fragment_shader="""
+                #version 330
+                uniform sampler2D u_tex;
+                in vec2 v_uv;
+                in vec3 v_col;
+                out vec4 f_color;
+                void main() {
+                    vec4 c = texture(u_tex, v_uv);
+                    if (c.a < 0.08) discard;
+                    f_color = vec4(c.rgb * v_col, c.a);
+                }
+            """,
+        )
+
+    def render(
+        self,
+        positions: np.ndarray,
+        texcoords: np.ndarray,
+        colors: np.ndarray,
+        atlas: Image.Image,
+        eyes: list[tuple[glm.vec3, glm.vec3, float]],
+    ) -> list[Image.Image]:
+        ctx = self.ctx
+        tex = ctx.texture(atlas.size, 4, atlas.tobytes("raw", "RGBA", 0, 1))
+        tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        tex.repeat_x = False
+        tex.repeat_y = False
+        vbo = ctx.buffer(np.hstack([positions, texcoords, colors]).astype("f4").tobytes())
+        vao = ctx.vertex_array(self.prog, [(vbo, "3f 2f 3f", "in_pos", "in_uv", "in_col")])
+
+        mn = positions.min(axis=0)
+        mx = positions.max(axis=0)
+        center = (mn + mx) * 0.5
+        model = glm.translate(
+            glm.mat4(1.0),
+            glm.vec3(-float(center[0]), -float(center[1]), -float(center[2])),
+        )
+        extent = float(np.linalg.norm(mx - mn)) + 1e-3
+        scale = extent * 1.2
+
+        images: list[Image.Image] = []
+        for eye, up, fovy in eyes:
+            view = glm.lookAt(glm.normalize(eye) * scale, glm.vec3(0.0, 0.0, 0.0), up)
+            proj = glm.perspective(glm.radians(fovy), 1.0, max(0.04, extent * 0.02), extent * 50.0)
+            mvp = proj * view * model
+            mvp_flat = np.ctypeslib.as_array(glm.value_ptr(mvp), shape=(16,))
+            self.prog["u_mvp"].write(mvp_flat.tobytes())
+            self.prog["u_tex"].value = 0
+            tex.use(location=0)
+            self.fbo.use()
+            ctx.enable(moderngl.DEPTH_TEST)
+            ctx.enable(moderngl.BLEND)
+            ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+            ctx.disable(moderngl.CULL_FACE)
+            ctx.clear(*SKY, depth=1.0)
+            vao.render()
+            img = Image.frombytes("RGBA", (self.size, self.size), self.fbo.read(components=4))
+            images.append(img.transpose(Image.FLIP_TOP_BOTTOM))
+        vao.release()
+        vbo.release()
+        tex.release()
+        return images
+
+
+def render_schematic_ingame(
+    schem_path: Path,
+    out_dir: Path,
+    assets: MinecraftAssets,
+    viewer: ViewRenderer,
+) -> None:
+    width, height, length, arr, idx_to_name = load_schem(schem_path)
+    used: list[str] = []
+    for z in range(length):
+        for y in range(height):
+            for x in range(width):
+                state = idx_to_name[arr[idx_xyz(x, y, z, width, length)]]
+                if base_name(state) in EMPTY_BLOCKS:
+                    continue
+                for quad in assets.bake_quads(state):
+                    used.append(quad["tex"])
+    atlas, uv_map = pack_atlas(used, assets)
+    pos, uv, col = build_ingame_mesh(width, height, length, arr, idx_to_name, assets, uv_map)
+    eyes = camera_preset()
+    imgs = viewer.render(pos, uv, col, atlas, eyes)
+    out_dir = generated_dir(out_dir, create=True)
+    for i, img in enumerate(imgs):
+        img.save(out_dir / f"preview_{i}.png", "PNG")
+    from make_thumbs import write_thumb  # grid thumbnail alongside the previews
+
+    write_thumb(out_dir, force=True)
+
+
+def iter_library_schems(library: Path, category: str | None) -> list[Path]:
+    cats = [category] if category else list(CATALOGS)
+    paths: list[Path] = []
+    for cat in cats:
+        cat_dir = library / cat
+        if not cat_dir.is_dir():
+            continue
+        for stamp_dir in sorted(cat_dir.iterdir()):
+            if not stamp_dir.is_dir():
+                continue
+            schem = stamp_dir / "schematic.schem"
+            if schem.is_file():
+                paths.append(schem)
+    return paths
+
+
+def resolve_schem_arg(schem: Path, library: Path) -> tuple[Path, Path]:
+    if schem.is_file() and schem.suffix.lower() == ".schem":
+        return schem, schem.parent
+    if schem.is_dir():
+        direct = schem / "schematic.schem"
+        if direct.is_file():
+            return direct, schem
+    candidate = library / schem / "schematic.schem"
+    if candidate.is_file():
+        return candidate, candidate.parent
+    raise FileNotFoundError(f"Missing schematic: {schem}")
+
+
+def main() -> None:
+    repo = Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser(description="In-game-look schematic previews.")
+    parser.add_argument("--schem", type=Path, help="Package dir or schematic.schem file")
+    parser.add_argument("--library", action="store_true", help="Batch-render library stamps")
+    parser.add_argument("--category", help="With --library, only this folder (e.g. boats)")
+    parser.add_argument("--size", type=int, default=512, help="Pixels per camera view")
+    parser.add_argument("--jar", type=Path, default=DEFAULT_JAR)
+    parser.add_argument(
+        "--library-root",
+        type=Path,
+        default=repo / "library",
+        help="Library root for --library batch mode",
+    )
+    parser.add_argument("--only-stale", action="store_true",
+                        help="With --library, skip stamps whose previews are newer than their schematic")
+    args = parser.parse_args()
+    assets = MinecraftAssets(args.jar)
+    viewer = ViewRenderer(args.size)
+
+    if args.library:
+        paths = iter_library_schems(args.library_root, args.category)
+        if args.only_stale:
+            def stale(path: Path) -> bool:
+                last = generated_dir(path.parent) / "preview_3.png"
+                return not last.is_file() or last.stat().st_mtime < path.stat().st_mtime
+            total = len(paths)
+            paths = [path for path in paths if stale(path)]
+            print(f"{total - len(paths)} of {total} stamps have up-to-date previews")
+            if not paths:
+                assets.close()
+                return
+        if not paths:
+            raise SystemExit("No library schematics found")
+        ok = 0
+        failed: list[str] = []
+        for i, path in enumerate(paths):
+            out_dir = path.parent
+            try:
+                render_schematic_ingame(path, out_dir, assets, viewer)
+                print(f"[{i + 1}/{len(paths)}] {path.parent.name} -> preview_0..3.png")
+                ok += 1
+            except Exception as exc:
+                failed.append(f"{path}: {exc}")
+                print(f"[{i + 1}/{len(paths)}] FAIL {path.parent.name}: {exc}")
+        print(f"\nDone: {ok}/{len(paths)}")
+        if failed:
+            print("Failed:", *failed[:15], sep="\n  ")
+        assets.close()
+        return
+
+    if not args.schem:
+        raise SystemExit("Pass --schem PATH or --library")
+    schem_path, out_dir = resolve_schem_arg(args.schem, args.library_root)
+    render_schematic_ingame(schem_path, out_dir, assets, viewer)
+    print(f"Render: {generated_dir(out_dir) / 'preview_0.png'} … preview_3.png")
+    assets.close()
+
+
+if __name__ == "__main__":
+    main()

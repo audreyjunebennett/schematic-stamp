@@ -1,0 +1,389 @@
+/**
+ * Category / library HUD over a Three.js world. Picking a stamp loads it in 3D.
+ */
+import * as THREE from "three";
+import { hydrateCatalog, mountStampHud, type ListRowHover, type ListView, type Stamp } from "./book/stampBook";
+import { blockSettingLabels, contentsLines, settingsSummary, stateSettings, titleCaseId } from "./schem/blockSettings";
+import { itemIdFromState } from "./schem/itemId";
+import { idxXyz } from "./schem/parseSchem";
+import { pickVoxel } from "./viewer/blockPick";
+import { createBlockGrid } from "./viewer/blockGrid";
+import { mountCameraToolbar } from "./viewer/cameraToolbar";
+import { createHoverOutline } from "./viewer/hoverOutline";
+import { cellXyz, createMarkOutline } from "./viewer/markOutline";
+import { ITEM_ICON_DISPLAY } from "./book/itemIcons";
+import { initScene, startLoop } from "./viewer/scene";
+import {
+  applySliceMask,
+  disposeSchematic,
+  lastLoadPhases,
+  loadMcAssets,
+  loadSchematicMesh,
+  schematicFocus,
+  type LoadedSchematic,
+} from "./viewer/schematicMesh";
+import { voxelHiddenBySlices } from "./viewer/slices";
+import { mountSlicesPanel } from "./viewer/slicesPanel";
+import { icon } from "./icons/icons";
+import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
+import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
+import { bindSceneTheme, getTheme, onThemeChange, toggleTheme } from "./viewer/theme";
+
+const world = document.getElementById("world")!;
+const hudRoot = document.getElementById("hud-root")!;
+const cameraRoot = document.getElementById("camera-root")!;
+const statusEl = document.getElementById("status")!;
+
+const ctx = initScene(world);
+const blockGrid = createBlockGrid(ctx.scene, ctx.renderer);
+const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
+  onGridToggle(on) {
+    blockGrid.setEnabled(on);
+    if (on) refreshBlockGrid();
+  },
+});
+const hoverOutline = createHoverOutline(ctx.scene, ctx.renderer);
+const markOutline = createMarkOutline(ctx.scene, ctx.renderer);
+/** Amber boxes on every block that needs a hand setting, while the Settings list is open. */
+const settingsOutline = createMarkOutline(ctx.scene, ctx.renderer, 0xffb347, 0.7, 9);
+let listView: ListView = "shopping";
+bindSceneTheme(ctx.scene, ctx.ground);
+startLoop(ctx);
+
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+
+let loaded: LoadedSchematic | null = null;
+let viewingId = "";
+let loadGen = 0;
+let assetsReady: Awaited<ReturnType<typeof loadMcAssets>> | null = null;
+let hud: ReturnType<typeof mountStampHud> | null = null;
+let slices: ReturnType<typeof mountSlicesPanel> | null = null;
+let sliceRaf = 0;
+let sliceRebuilds = 0;
+const loadTimings: { id: string; ms: number; fetchMs?: number; parseMs?: number; meshMs?: number }[] = [];
+
+if (import.meta.env.DEV) {
+  // Read-only probe for browser automation (perf + correctness checks); dev server only.
+  (window as unknown as { __stampDebug: unknown }).__stampDebug = {
+    snapshot() {
+      const geometry = loaded?.display.geometry;
+      if (geometry && !geometry.boundingBox) geometry.computeBoundingBox();
+      const box = geometry?.boundingBox;
+      const state = slices?.state();
+      return {
+        viewingId,
+        selectedId: hud?.selected()?.id ?? "",
+        status: statusEl.hidden ? "" : statusEl.textContent,
+        vertices: geometry?.getAttribute("position")?.count ?? 0,
+        minY: box ? box.min.y : null,
+        maxY: box ? box.max.y : null,
+        volume: loaded ? [loaded.volume.width, loaded.volume.height, loaded.volume.length] : null,
+        slices: state
+          ? {
+              axis: state.axis,
+              count: (state.axis === "vertical" ? state.vertical : state.horizontal).length,
+              hidden: (state.axis === "vertical" ? state.vertical : state.horizontal)
+                .map((shown, i) => (shown === false ? i : -1))
+                .filter((i) => i >= 0),
+            }
+          : null,
+        sliceRebuilds,
+        gpu: { geometries: ctx.renderer.info.memory.geometries, textures: ctx.renderer.info.memory.textures },
+        heapMB: (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
+          ? Math.round((performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize / 1048576)
+          : null,
+      };
+    },
+    timings: () => loadTimings.slice(),
+    hud: () => hud,
+  };
+  void import("./dev/stress").then((m) => m.installStress());
+}
+
+function hiddenVoxel(x: number, y: number, z: number): boolean {
+  const state = slices?.state();
+  return state ? voxelHiddenBySlices(state, x, y, z) : false;
+}
+
+function refreshBlockGrid(): void {
+  if (!loaded) {
+    blockGrid.set(null, null, new Set());
+    return;
+  }
+  const empty = new Set(assetsReady?.assets.empty ?? ["minecraft:air"]);
+  blockGrid.set(loaded.volume, loaded.mesh, empty, hiddenVoxel);
+}
+
+function scheduleSliceRebuild(): void {
+  if (sliceRaf) return;
+  sliceRaf = requestAnimationFrame(() => {
+    sliceRaf = 0;
+    const state = slices?.state();
+    if (!loaded || !assetsReady || !state) return;
+    applySliceMask(loaded, assetsReady.assets, (x, y, z) => voxelHiddenBySlices(state, x, y, z));
+    sliceRebuilds++;
+    if (blockGrid.enabled()) refreshBlockGrid();
+    clearHover();
+  });
+}
+
+function setStatus(text: string): void {
+  statusEl.textContent = text;
+  statusEl.hidden = !text;
+}
+
+function itemName(itemId: string): string {
+  const full = itemId.includes(":") ? itemId : `minecraft:${itemId}`;
+  const row = hud?.selected()?.materials.find((item) => item.id === full || item.id === itemId);
+  return row ? row.name : titleCaseId(itemId);
+}
+
+const escHtml = (text: string) =>
+  text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
+
+/**
+ * Block info panel contents, always in the same order: position, block, settings, contents, notes,
+ * then any other blocks of the hovered list row.
+ */
+function blockInfoHtml(x: number, y: number, z: number, others: [number, number, number][] = []): string {
+  if (!loaded) return "";
+  const { width, length, palette, blocks, contents } = loaded.volume;
+  const cell = idxXyz(x, y, z, width, length);
+  const state = palette[blocks[cell]];
+  const itemId = itemIdFromState(state);
+  const settings = stateSettings(state, itemName);
+  const held = contentsLines(contents?.get(cell), itemName);
+  const notes = (hud?.selected()?.blockNotes ?? []).filter((n) => n.x === x && n.y === y && n.z === z).map((n) => n.note);
+  const list = (title: string, lines: string[], empty?: string) =>
+    lines.length || empty
+      ? `<section><h3>${title}</h3>${lines.length ? `<ul>${lines.map((l) => `<li>${escHtml(l)}</li>`).join("")}</ul>` : `<p class="meta">${empty}</p>`}</section>`
+      : "";
+  const pos = (px: number, py: number, pz: number) => `<span>X <b>${px}</b></span><span>Y <b>${py}</b></span><span>Z <b>${pz}</b></span>`;
+  return (
+    `<div class="info-pos">${pos(x, y, z)}</div>` +
+    `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
+    list("Settings", settings, held.length ? undefined : "Default: nothing to set by hand") +
+    list("Holds", held) +
+    list("Notes", notes) +
+    (others.length
+      ? `<section><h3>Also at</h3><ul class="info-others">${others
+          .slice(0, 12)
+          .map(([ox, oy, oz]) => `<li class="info-pos">${pos(ox, oy, oz)}</li>`)
+          .join("")}${others.length > 12 ? `<li class="meta">and ${others.length - 12} more</li>` : ""}</ul></section>`
+      : "")
+  );
+}
+
+/** Blocks a hovered list row stands for: every block of that item, or every block with that setting. */
+function rowCells(row: ListRowHover): number[] {
+  if (!loaded) return [];
+  if (row.kind === "setting") return hud?.selected()?.settings?.find((s) => s.label === row.label)?.cells ?? [];
+  const { palette, blocks } = loaded.volume;
+  const matches = palette.map((state) => itemIdFromState(state) === row.itemId);
+  const cells: number[] = [];
+  blocks.forEach((index, cell) => {
+    if (matches[index]) cells.push(cell);
+  });
+  return cells;
+}
+
+function showSettingsOutline(): void {
+  const rows = listView === "settings" && loaded ? hud?.selected()?.settings ?? [] : [];
+  const cells = rows.flatMap((row) => row.cells);
+  settingsOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+}
+
+function onListView(view: ListView): void {
+  listView = view;
+  showSettingsOutline();
+}
+
+function onRowHover(row: ListRowHover | null): void {
+  const cells = row ? rowCells(row) : [];
+  markOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
+  if (!cells.length || !loaded) return;
+  const { width, length } = loaded.volume;
+  const [first, ...rest] = cells.map((cell) => cellXyz(cell, width, length));
+  hud?.showBlockInfo(blockInfoHtml(...first, rest));
+}
+
+function clearHover(): void {
+  hud?.highlightMaterial(null);
+  hoverOutline.set(null, null, null);
+}
+
+function onPointerMove(event: PointerEvent): void {
+  if (!loaded || !hud) {
+    clearHover();
+    return;
+  }
+  if (event.target !== ctx.renderer.domElement) {
+    clearHover();
+    return;
+  }
+  const rect = ctx.renderer.domElement.getBoundingClientRect();
+  ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, ctx.camera);
+  const empty = new Set(assetsReady?.assets.empty ?? ["minecraft:air"]);
+  const ox = raycaster.ray.origin.x + loaded.mesh.center[0];
+  const oy = raycaster.ray.origin.y + loaded.mesh.min[1];
+  const oz = raycaster.ray.origin.z + loaded.mesh.center[2];
+  const hit = pickVoxel(
+    loaded.volume,
+    empty,
+    ox,
+    oy,
+    oz,
+    raycaster.ray.direction.x,
+    raycaster.ray.direction.y,
+    raycaster.ray.direction.z,
+    hiddenVoxel,
+  );
+  if (!hit) {
+    clearHover();
+    return;
+  }
+  const itemId = itemIdFromState(hit.state);
+  const held = loaded.volume.contents?.get(idxXyz(hit.x, hit.y, hit.z, loaded.volume.width, loaded.volume.length));
+  hud.highlightMaterial(itemId, blockSettingLabels(hit.state, held, itemName));
+  hoverOutline.set(hit, assetsReady?.assets ?? null, loaded.mesh);
+  hud.showBlockInfo(blockInfoHtml(hit.x, hit.y, hit.z));
+}
+
+async function viewStamp(stamp: Stamp): Promise<void> {
+  if (viewingId === stamp.id && loaded) return;
+  const gen = ++loadGen;
+  const started = performance.now();
+  setStatus(`Loading ${stamp.name}…`);
+  try {
+    if (!assetsReady) assetsReady = await loadMcAssets();
+    if (gen !== loadGen) return;
+    disposeSchematic(ctx.scene, loaded);
+    loaded = null;
+    slices?.setVolume(null);
+    refreshBlockGrid();
+    clearHover();
+    const next = await loadSchematicMesh(stamp.schem, assetsReady.assets, assetsReady.texture);
+    if (gen !== loadGen) {
+      disposeSchematic(ctx.scene, next);
+      return;
+    }
+    loaded = next;
+    viewingId = stamp.id;
+    markOutline.set([], null, null, null);
+    settingsOutline.set([], null, null, null);
+    hud?.showBlockInfo(`<p class="meta">Hover a block in the view, or a row in a list.</p>`);
+    hud?.setSettings(stamp.id, settingsSummary(next.volume.blocks, next.volume.palette, itemName, next.volume.contents, itemIdFromState));
+    slices?.setVolume(next.volume);
+    showSettingsOutline();
+    ctx.scene.add(next.group);
+    if (blockGrid.enabled()) refreshBlockGrid();
+    const focus = schematicFocus(next.mesh);
+    camera.setFit(focus.center, focus.extent);
+    setStatus("");
+    if (import.meta.env.DEV) {
+      loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), ...lastLoadPhases });
+      if (loadTimings.length > 2000) loadTimings.shift();
+    }
+  } catch (error) {
+    if (gen !== loadGen) return;
+    console.error(error);
+    setStatus(error instanceof Error ? error.message : "Failed to load schematic");
+  }
+}
+
+/** Click a panel's fold button, by panel selector. */
+function foldPanel(selector: string): void {
+  document.querySelector<HTMLButtonElement>(`${selector} .panel-fold`)?.click();
+}
+
+/** Theme, hotkey help and credits buttons on the camera toolbar, and every keyboard shortcut. */
+function mountShortcutsAndExtras(): void {
+  const bindings: Hotkey[] = [
+    { group: "Camera", keys: ["A"], match: ["a"], label: "Rotate left 45°", run: () => camera.act("left") },
+    { group: "Camera", keys: ["D"], match: ["d"], label: "Rotate right 45°", run: () => camera.act("right") },
+    { group: "Camera", keys: ["W"], match: ["w"], label: "Look from higher", run: () => camera.act("up") },
+    { group: "Camera", keys: ["S"], match: ["s"], label: "Look from lower", run: () => camera.act("down") },
+    { group: "Camera", keys: ["E", "+"], match: ["e", "+", "="], label: "Move closer", run: () => camera.act("in") },
+    { group: "Camera", keys: ["Q", "−"], match: ["q", "-", "_"], label: "Move farther", run: () => camera.act("out") },
+    { group: "Camera", keys: ["R", "Home"], match: ["r", "Home"], label: "Reset the view", run: () => camera.act("recenter") },
+    { group: "Camera", keys: ["G"], match: ["g"], label: "Outline every block", run: () => camera.toggleGrid() },
+    { group: "Stamps", keys: ["← → ↑ ↓"], match: [], label: "Move through the stamps shown", run: () => {} },
+    { group: "Stamps", keys: ["/"], match: ["/"], label: "Search (everything, or the open category)", run: () => hud?.focusSearch() },
+    { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => hud?.back() },
+    { group: "Stamps", keys: ["F"], match: ["f"], label: "Star or unstar the open stamp", run: () => hud?.toggleStar() },
+    { group: "Layers", keys: ["V"], match: ["v"], label: "Switch vertical / horizontal layers", run: () => slices?.toggleAxis() },
+    { group: "Layers", keys: ["0"], match: ["0"], label: "Show every layer again", run: () => slices?.showAll() },
+    { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },
+    { group: "Panels", keys: ["2"], match: ["2"], label: "Fold or open layers", run: () => foldPanel("#hud-slices") },
+    { group: "Panels", keys: ["3"], match: ["3"], label: "Fold or open the lists", run: () => foldPanel(".hud-materials") },
+    { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
+    { group: "Panels", keys: ["L"], match: ["l"], label: "Switch shopping list / settings", run: () => hud?.toggleListView() },
+    { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
+    { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
+    { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },
+    { group: "Look", keys: ["Esc"], match: ["Escape"], label: "Close this panel, or leave the search box", run: () => closeOpenDialog() },
+  ];
+  const help = mountHotkeyHelp(bindings);
+  const about = mountAbout();
+
+  camera.extras.innerHTML = `
+    <button type="button" data-extra="theme"></button>
+    <button type="button" data-extra="help" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts (?)">${icon("keyboard")}</button>
+    <button type="button" data-extra="about" title="About & credits (I)" aria-label="About and credits (I)">${icon("info")}</button>`;
+  const themeBtn = camera.extras.querySelector<HTMLButtonElement>('[data-extra="theme"]')!;
+  const syncThemeButton = () => {
+    const bright = getTheme() === "bright";
+    themeBtn.innerHTML = icon(bright ? "moon" : "sun");
+    themeBtn.title = `Switch to ${bright ? "dark" : "light"} mode (T)`;
+    themeBtn.setAttribute("aria-label", themeBtn.title);
+  };
+  syncThemeButton();
+  onThemeChange(syncThemeButton);
+  themeBtn.addEventListener("click", toggleTheme);
+  camera.extras.querySelector('[data-extra="help"]')!.addEventListener("click", () => help.toggle());
+  camera.extras.querySelector('[data-extra="about"]')!.addEventListener("click", () => about.toggle());
+
+  installHotkeys(bindings);
+  document.addEventListener("keydown", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (event.key === "Escape" && target?.id === "hud-search") target.blur();
+  });
+}
+
+async function main(): Promise<void> {
+  const catalogRes = await fetch("/catalog.json");
+  if (!catalogRes.ok) {
+    setStatus("Missing catalog.json — run npm run generate-guides");
+    return;
+  }
+  const catalog = hydrateCatalog(await catalogRes.json());
+  hud = mountStampHud(
+    hudRoot,
+    catalog,
+    (stamp) => {
+      void viewStamp(stamp);
+    },
+    onRowHover,
+    onListView,
+  );
+  slices = mountSlicesPanel(hudRoot.querySelector<HTMLElement>(".hud-col-left") ?? hudRoot, scheduleSliceRebuild);
+  mountShortcutsAndExtras();
+  ctx.renderer.domElement.addEventListener("pointermove", onPointerMove);
+  document.addEventListener("pointermove", (event) => {
+    if (event.target !== ctx.renderer.domElement) {
+      clearHover();
+    }
+  });
+
+  void loadMcAssets()
+    .then((ready) => {
+      assetsReady = ready;
+    })
+    .catch((error) => {
+      console.warn(error);
+    });
+}
+
+void main();

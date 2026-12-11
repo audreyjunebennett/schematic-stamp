@@ -1,0 +1,64 @@
+# Schematic Stamp
+
+Tools for building Minecraft schematics you own: a browser stamp book with a 3D viewer, shopping lists and hand-settings lists; a pipeline that imports schematics from many formats and renders previews; a Fabric client mod that ghosts a stamp in the world; and a voice companion for BuildPrint.
+
+No schematics are included. You bring your own (bought, downloaded or saved from your worlds); the repository holds the code and a list of sources (`import/sources.json`) saying where each came from. A few redstone circuits are drawn in code and are made by `npm run stamp -- generate`.
+
+## Get it running
+
+Requirements: Python 3.11+ (3.13 tested), Node.js 20+, and a Minecraft Java client jar (the tools read its block models, textures and names). JDK 25 only for the mods.
+
+```
+python -m venv .venv
+.venv\Scripts\python -m pip install -r tools/requirements.txt     # macOS/Linux: .venv/bin/python
+npm install --prefix web
+copy stamp.config.example.json stamp.config.json                 # then set minecraftJar
+npm run stamp -- doctor
+```
+
+Then bring in schematics and build:
+
+```
+npm run stamp -- sources        # what is known, on disk and imported
+npm run stamp -- import         # import/<source>/ -> library/
+npm run stamp -- generate       # our own circuits (optional)
+npm run stamp -- build          # previews, thumbnails, catalog, web assets
+npm run dev                     # http://localhost:5174
+```
+
+`import/README.md` explains how to add a source and which formats are supported (Sponge `.schem`, Litematica, MCEdit `.schematic`, structure `.nbt`, showcase worlds, Cubiq exports, hand-drawn layouts). `docs/pipeline.md` describes every step, what it reads and writes, and what it redoes.
+
+## Layout
+
+| Folder | What | Committed |
+|---|---|---|
+| `import/` | your schematics as downloaded, one folder per source; `sources.json` lists them | only `README.md` and `sources.json` |
+| `library/` | stamps: `<category>/<id>/schematic.schem` and `stamp.json` | no |
+| `build/library/` | generated previews, thumbnails, `materials.json` | no |
+| `tools/` | the Python pipeline; `stamp.py` is the entry point | yes |
+| `web/` | the stamp book and 3D viewer (Vite, TypeScript, three.js) | yes |
+| `mod/` | Schematic Stamp, a Fabric client mod (ghost preview, stamp book, HUD) | yes |
+| `buildprint-voice/` | voice commands for BuildPrint, and the redstone bench | yes |
+| `docs/` | pipeline, decisions | yes |
+
+## Viewer
+
+The left column chooses: a Stamps panel (categories, then a category's previews; search covers everything at the top level and only the open category inside one) and the Layers panel. The right column describes the open stamp: the shopping list (with a builds counter, stack counts and tick-off rows) or the settings list (non-default block states such as a repeater's delay, container contents, lectern books, setup steps), and Block info for the block under the pointer. Press `?` for keyboard shortcuts.
+
+## Mods
+
+```
+cd mod
+gradlew build
+gradlew installSurvival        # copies the jar and the library into gameProfile from stamp.config.json
+```
+
+See `buildprint-voice/README.md` for the voice companion and the redstone bench (`gradlew runBench`).
+
+## Checks
+
+```
+npm run stamp -- check         # redstone lint, Python tests, web tests
+```
+
+Minecraft is a trademark of Mojang Synergies AB. This project is not affiliated with Mojang or Microsoft. Block textures are read from your own game jar and are never distributed.

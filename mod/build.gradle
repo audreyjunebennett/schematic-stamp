@@ -1,0 +1,158 @@
+import javax.inject.Inject
+import org.gradle.api.file.FileSystemOperations
+
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+def repoRoot = layout.projectDirectory.dir('..').asFile
+def venvPython = new File(repoRoot, '.venv/Scripts/python.exe')
+def venvPip = new File(repoRoot, '.venv/Scripts/pip.exe')
+
+repositories {
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"schematic-stamp" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	from("LICENSE") {
+		rename { "${it}_${project.base.archivesName.get()}" }
+	}
+}
+
+tasks.register('createVenv', Exec) {
+	onlyIf { !venvPython.exists() }
+	commandLine 'py', '-3.13', '-m', 'venv', '.venv'
+	workingDir repoRoot
+}
+
+tasks.register('pipInstall', Exec) {
+	dependsOn 'createVenv'
+	commandLine venvPip.absolutePath, 'install', '-r', 'tools/requirements.txt'
+	workingDir repoRoot
+}
+
+tasks.register('setup') {
+	dependsOn 'downloadAssets', 'pipInstall'
+}
+
+tasks.register('renderPreviews', Exec) {
+	dependsOn 'setup'
+	commandLine venvPython.absolutePath, 'tools/render_ingame_preview.py', '--library'
+	workingDir repoRoot
+}
+
+tasks.register('generateCatalog', Exec) {
+	workingDir repoRoot
+	if (venvPython.exists()) {
+		commandLine venvPython.absolutePath, 'tools/catalog.py'
+	} else {
+		commandLine 'py', '-3.13', 'tools/catalog.py'
+	}
+}
+
+test {
+	useJUnitPlatform()
+}
+
+interface InjectedFsOps {
+	@Inject
+	FileSystemOperations getFs()
+}
+
+/** The game folder to install into: -PgameProfile, STAMP_GAME_PROFILE, or gameProfile in ../stamp.config.json. */
+def gameProfileDir() {
+	def path = project.findProperty('gameProfile') ?: System.getenv('STAMP_GAME_PROFILE')
+	def config = rootProject.file('../stamp.config.json')
+	if (!path && config.isFile()) {
+		path = new groovy.json.JsonSlurper().parse(config).gameProfile
+	}
+	if (!path) {
+		throw new GradleException('Set gameProfile in stamp.config.json (or -PgameProfile=...) to the game folder to install into')
+	}
+	return file(path)
+}
+
+tasks.register('installSurvival') {
+	dependsOn 'build'
+	def injected = objects.newInstance(InjectedFsOps)
+	doLast {
+		def profile = gameProfileDir()
+		def modsDir = new File(profile, 'mods')
+		def profileLibDir = new File(profile, 'schematic-stamp')
+		def jarFile = fileTree('build/libs').matching {
+			include '*.jar'
+			exclude '*-sources.jar'
+			exclude '*-dev.jar'
+			exclude '*-javadoc.jar'
+		}.files.max { it.lastModified() }
+		if (jarFile == null) {
+			throw new GradleException('No remapped jar found in build/libs')
+		}
+
+		modsDir.mkdirs()
+		injected.fs.copy {
+			from jarFile
+			into modsDir
+		}
+
+		def libraryDir = new File(repoRoot, 'library')
+		def builtDir = new File(repoRoot, 'build/library')
+		boolean missingPreviews = !fileTree(builtDir).matching { include '**/preview_0.png' }.iterator().hasNext()
+		if (missingPreviews) {
+			logger.warn('No preview_0.png files in build/library/. Run `npm run stamp -- build` before syncing, or install will copy stamp.json/schem/materials only.')
+		}
+
+		// The installed library is flat: sources from library/ and generated files from build/library/ in one folder per stamp.
+		if (!profileLibDir.exists() || project.hasProperty('syncLibrary')) {
+			injected.fs.copy {
+				from libraryDir
+				into profileLibDir
+				include '**/stamp.json'
+				include '**/schematic.schem'
+			}
+			injected.fs.copy {
+				from builtDir
+				into profileLibDir
+				include '**/materials.json'
+				include '**/*.png'
+			}
+		}
+	}
+}
