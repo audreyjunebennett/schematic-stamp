@@ -21,6 +21,9 @@ for y in range(h):
     for z in range(l):
         for x in range(w):
             grid[y, z, x] = palette[arr[(y * l + z) * w + x]]
+if not all(grid[y, z, x].startswith("minecraft:redstone_wire") for y, z, x in [(1, 1, 1), (2, 2, 1), (3, 3, 1)]):
+    print(f"{stamp.name}: already rebuilt, nothing to do (re-import it from Cubiq to redo)")
+    sys.exit(0)
 wire = "minecraft:redstone_wire[east=none,north=none,power=0,south=none,west=none]"
 for y, z, x in [(1, 1, 1), (2, 2, 1), (3, 3, 1)]:
     assert grid[y, z, x].startswith("minecraft:redstone_wire"), grid[y, z, x]

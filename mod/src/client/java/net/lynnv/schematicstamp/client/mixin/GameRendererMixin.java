@@ -2,7 +2,6 @@ package net.lynnv.schematicstamp.client.mixin;
 
 import net.lynnv.schematicstamp.client.GhostRenderer;
 import net.lynnv.schematicstamp.client.ItemIconDump;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,7 +17,7 @@ public class GameRendererMixin {
 	}
 
 	@Inject(method = "render", at = @At("TAIL"))
-	private void schematicStamp$afterRender(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+	private void schematicStamp$afterRender(CallbackInfo ci) {
 		ItemIconDump.onFrameEnd(Minecraft.getInstance());
 	}
 }

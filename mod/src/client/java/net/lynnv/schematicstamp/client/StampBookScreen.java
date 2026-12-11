@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.lynnv.schematicstamp.domain.InventoryMath;
 import net.lynnv.schematicstamp.domain.MaterialNeed;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -18,7 +19,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 
 /**
@@ -54,10 +54,11 @@ public class StampBookScreen extends Screen {
 		super(Component.translatable("screen.schematic-stamp.book"));
 		this.config = config;
 		this.tab = config.lastTab == null || config.lastTab.isBlank() ? "boats" : config.lastTab;
-		if ("favorites".equals(this.tab) && config.favorites.isEmpty()) {
-			this.tab = SchematicStampClient.library().categories().contains("boats")
-					? "boats"
-					: SchematicStampClient.library().categories().stream().findFirst().orElse("boats");
+		List<String> categories = SchematicStampClient.library().categories();
+		boolean emptyFavorites = "favorites".equals(this.tab) && config.favorites.isEmpty();
+		boolean missingCategory = !"favorites".equals(this.tab) && !categories.contains(this.tab);
+		if (emptyFavorites || missingCategory) {
+			this.tab = categories.contains("boats") ? "boats" : categories.stream().findFirst().orElse("boats");
 		}
 		this.viewIndex = config.lastViewIndex;
 		this.haveMaterials = config.haveMaterialsFilter;
@@ -166,6 +167,11 @@ public class StampBookScreen extends Screen {
 		}
 	}
 
+	/** Stamps shown in the open tab after search and filter (the in-game check reads it). */
+	int visibleCount() {
+		return visible == null ? 0 : visible.size();
+	}
+
 	private List<StampPackage> filtered() {
 		List<StampPackage> source = SchematicStampClient.library().inTab(tab, config);
 		Map<String, Integer> inventory = minecraft.player != null ? PlayerInventories.carriedCounts(minecraft.player) : Map.of();
@@ -223,7 +229,7 @@ public class StampBookScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (event.key() == GLFW.GLFW_KEY_TAB) {
+		if (event.key() == InputConstants.KEY_TAB) {
 			changeView(1);
 			return true;
 		}

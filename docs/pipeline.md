@@ -60,5 +60,6 @@ The Vite dev server at http://localhost:5174 serves `/library/...` from `build/l
 
 ## In game
 
-- `mod/` (Schematic Stamp): `gradlew build`, then `gradlew installSurvival` copies the jar and the library into `gameProfile`.
+- `mod/` (Schematic Stamp, Minecraft 26.3): `gradlew build`, then `gradlew installSurvival` copies the jar into `gameProfile`. The library is copied only when the profile has none yet; add `-PsyncLibrary` to copy it again.
+- In-game check: copy some stamps into `mod/run/schematic-stamp/<category>/<id>/` (flat: `stamp.json`, `schematic.schem`, `materials.json`, `preview_*.png`), then `gradlew runClient -Psmoke` (optionally `-PsmokeStamp=<id>`, default `redstone-and-gate`). It opens a flat creative world, ghosts the stamp, locks and rotates it, builds it, checks the counts and the stamp book, saves screenshots to `mod/run/screenshots/`, logs `STAMP SMOKE PASSED` or `FAILED` in `mod/run/logs/latest.log`, and quits.
 - `buildprint-voice/`: voice commands that drive BuildPrint; see its README.

@@ -15,6 +15,17 @@ repositories {
 loom {
 	splitEnvironmentSourceSets()
 
+	runs {
+		client {
+			// gradlew runClient -Psmoke: the in-game check in StampSmoke (needs run/schematic-stamp/, see docs/pipeline.md).
+			runDir 'run'
+			if (project.hasProperty('smoke')) {
+				vmArg('-Dschematicstamp.smoke=true')
+				if (project.hasProperty('smokeStamp')) vmArg("-Dschematicstamp.smokeStamp=${project.property('smokeStamp')}")
+			}
+		}
+	}
+
 	mods {
 		"schematic-stamp" {
 			sourceSet sourceSets.main

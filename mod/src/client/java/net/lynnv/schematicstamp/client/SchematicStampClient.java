@@ -12,7 +12,6 @@ import net.lynnv.schematicstamp.SchematicStamp;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
 
 public class SchematicStampClient implements ClientModInitializer {
 	public static final KeyMapping.Category STAMP_CATEGORY = KeyMapping.Category.register(
@@ -26,6 +25,7 @@ public class SchematicStampClient implements ClientModInitializer {
 	private static StampConfig config;
 	private static final StampLibrary library = new StampLibrary();
 	private static final GhostController ghost = new GhostController();
+	private static final StampSmoke smoke = StampSmoke.ENABLED ? new StampSmoke() : null;
 
 	public static StampConfig config() {
 		return config;
@@ -44,7 +44,7 @@ public class SchematicStampClient implements ClientModInitializer {
 		openBookKey = KeyMappingHelper.registerKeyMapping(
 				new KeyMapping(
 						"key.schematic-stamp.open_book",
-						InputConstants.Type.KEYSYM,
+						InputConstants.Type.KEYBOARD,
 						InputConstants.UNKNOWN.getValue(),
 						STAMP_CATEGORY
 				)
@@ -52,16 +52,16 @@ public class SchematicStampClient implements ClientModInitializer {
 		cancelKey = KeyMappingHelper.registerKeyMapping(
 				new KeyMapping(
 						"key.schematic-stamp.cancel",
-						InputConstants.Type.KEYSYM,
-						GLFW.GLFW_KEY_UNKNOWN,
+						InputConstants.Type.KEYBOARD,
+						InputConstants.UNKNOWN.getValue(),
 						STAMP_CATEGORY
 				)
 		);
 		lockKey = KeyMappingHelper.registerKeyMapping(
 				new KeyMapping(
 						"key.schematic-stamp.lock",
-						InputConstants.Type.KEYSYM,
-						GLFW.GLFW_KEY_RIGHT_BRACKET,
+						InputConstants.Type.KEYBOARD,
+						InputConstants.KEY_RBRACKET,
 						STAMP_CATEGORY
 				)
 		);
@@ -89,6 +89,9 @@ public class SchematicStampClient implements ClientModInitializer {
 			}
 			ghost.tick(client, config);
 			StampHud.tickClicks(client);
+			if (smoke != null) {
+				smoke.tick(client);
+			}
 		});
 
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> {

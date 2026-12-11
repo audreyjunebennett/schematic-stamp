@@ -16,7 +16,9 @@ from structure_to_schem import CURRENT_DATA_VERSION  # noqa: E402
 
 stamp = Path("library/redstone/redstone-sugarcane-observer")
 w, h, l, arr, palette = load_schem(stamp / "schematic.schem")
-assert h == 3, "already rebuilt"
+if h != 3:
+    print(f"{stamp.name}: already rebuilt, nothing to do (re-import it from Cubiq to redo)")
+    sys.exit(0)
 grid = np.full((h + 1, l, w), AIR, dtype=object)
 for y in range(h):
     for z in range(l):
