@@ -999,3 +999,5 @@ kbd {
 .stamp-import footer { display:flex; justify-content:flex-end; gap:10px; }
 .stamp-import button:disabled { opacity:.5; cursor:default; }
 .stamp-import select option { background:rgb(var(--panel-rgb)); }
+.stamp-update { background:rgba(var(--accent-rgb),.12); color:var(--accent); border:1px solid var(--line); border-radius:6px; padding:7px; cursor:pointer; overflow-wrap:anywhere; }
+.hud-library.collapsed .stamp-update { display:none; }

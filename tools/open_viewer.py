@@ -29,7 +29,7 @@ def import_files(data, category):
             # Never extract user paths. Each selected file gets a separate directory.
             name = Path(entry.filename).name
             path = Path(folder) / str(index) / name
-            if ":" in name or os.path.isreserved(name) or path.suffix.lower() not in {".zip", ".schem", ".litematic"}:
+            if ":" in name or getattr(os.path, "isreserved", lambda _: False)(name) or path.suffix.lower() not in {".zip", ".schem", ".litematic"}:
                 raise ValueError("Choose .litematic, Sponge v2 .schem or ZIP files.")
             path.parent.mkdir()
             path.write_bytes(batch.read(entry))
@@ -85,6 +85,7 @@ class Viewer(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    from watch_stamps import main as watch_folder
     page = URL + (sys.argv[1] if len(sys.argv) > 1 else "")
     try:
         server = ThreadingHTTPServer(HOST, Viewer)
@@ -92,8 +93,11 @@ if __name__ == "__main__":
         with urlopen(URL + "catalog.json", timeout=3) as res:
             if res.read() != (ROOT / "catalog.json").read_bytes():
                 raise RuntimeError("Another app is using port 5187")
-        webbrowser.open(page)
+        if '--headless' not in sys.argv:
+            webbrowser.open(page)
+            watch_folder()  # First launch alongside a pre-watcher server.
     else:
         if "--headless" not in sys.argv:
             webbrowser.open(page)
+        threading.Thread(target=watch_folder, daemon=True).start()
         server.serve_forever()

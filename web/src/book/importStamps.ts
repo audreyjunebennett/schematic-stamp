@@ -1,6 +1,6 @@
 import { zipSync } from "fflate";
 
-export function mountImport(search: HTMLInputElement, store: string): void {
+export function mountImport(search: HTMLInputElement, store: string, known: Set<string>): void {
   const row = document.createElement("div");
   row.className = "stamp-import-row";
   search.before(row);
@@ -8,6 +8,33 @@ export function mountImport(search: HTMLInputElement, store: string): void {
   button.type = "button";
   button.textContent = "+ Import";
   row.append(search, button);
+  const update = document.createElement("button");
+  update.type = "button";
+  update.className = "stamp-update";
+  update.hidden = true;
+  row.after(update);
+  async function checkCatalog() {
+    if (document.hidden || dialog.open) return;
+    try {
+      const response = await fetch("/catalog.json", {cache: "no-store"});
+      const catalog = await response.json();
+      const fresh = catalog.stamps.filter((s: {id: string}) => !known.has(s.id));
+      if (!fresh.length) return;
+      update.hidden = false;
+      update.textContent = fresh.length === 1 ? "Open new stamp · " + fresh[0].name : "Open new stamps (" + fresh.length + ")";
+      update.onclick = () => openStamp(fresh[0]);
+    } catch {
+      // A rebuild or local server restart may be in progress.
+    }
+  }
+  function openStamp(stamp: {category: string, id: string}) {
+    const state = JSON.parse(localStorage.getItem(store) || "{}");
+    localStorage.setItem(store, JSON.stringify({...state, search: "", tab: stamp.category, selectedId: stamp.id}));
+    history.replaceState(null, "", "#/" + stamp.category + "/" + stamp.id);
+    location.reload();
+  }
+  window.setInterval(checkCatalog, 10000);
+  window.addEventListener("focus", checkCatalog);
   const dialog = document.createElement("dialog");
   dialog.className = "stamp-import";
   dialog.innerHTML = `
@@ -46,11 +73,8 @@ export function mountImport(search: HTMLInputElement, store: string): void {
       }
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.id) throw new Error(result?.error ?? "Import unavailable. Try the desktop shortcut.");
-      const state = JSON.parse(localStorage.getItem(store) || "{}");
-      localStorage.setItem(store, JSON.stringify({...state, search: "", tab: result.category, selectedId: result.id}));
       status.textContent = `Added ${result.added} · Already in library ${result.skipped}. Opening…`;
-      history.replaceState(null, "", "#/" + result.category + "/" + result.id);
-      setTimeout(() => location.reload(), 850);
+      setTimeout(() => openStamp(result), 850);
     } catch (error) {
       status.textContent = String(error);
       input.disabled = category.disabled = cancel.disabled = submit.disabled = false;

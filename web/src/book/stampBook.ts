@@ -821,7 +821,7 @@ export function mountStampHud(
 
   bindLibraryClicks();
   const search = root.querySelector("#hud-search") as HTMLInputElement;
-  mountImport(search, STORE);
+  mountImport(search, STORE, new Set(catalog.stamps.map(s => s.id)));
   search.value = state.search || "";
   search.addEventListener("input", (event) => {
     state.search = (event.target as HTMLInputElement).value;

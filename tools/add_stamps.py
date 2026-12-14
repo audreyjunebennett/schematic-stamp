@@ -12,6 +12,7 @@ import zipfile
 from litematic_to_schem import convert, save_stamp, DEFAULT_JAR
 from extract_library import write_stamp_files
 from schem_io import load_schem
+from stamp_lock import exclusive
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "library"
@@ -63,6 +64,11 @@ def main(paths):
         window.destroy()
     if not paths:
         return
+    with exclusive(ROOT / "build/import.lock"):
+        import_paths(paths)
+
+
+def import_paths(paths):
     prefix = os.environ.get("STAMP_IMPORT_PREFIX", "")
     category = os.environ.get("STAMP_CATEGORY", "redstone")
     if category not in ("redstone", "others"):
@@ -70,24 +76,30 @@ def main(paths):
     selected = None
     count = 0
     found = 0
+    pending = False
     with tempfile.TemporaryDirectory() as tmp:
         for path in map(Path, paths):
             for name, data in files(path):
                 found += 1
                 dest, added = add(name, data, prefix, Path(tmp), category)
+                pending |= not (DIST / "library" / dest.parent.name / dest.name / "stamp.json").exists()
                 if selected is None or (added and count == 0):
                     selected = dest
                 count += added
     if not found:
         raise ValueError("No .litematic or Sponge v2 .schem files found.")
     print(f"Added {count}, already present {found-count}. Building the viewer...", flush=True)
+    if not pending and not count and os.environ.get("STAMP_WATCH"):
+        return
     subprocess.run([sys.executable, "tools/stamp.py", "build"], cwd=ROOT, check=True,
                    env={**os.environ, "PYTHONUTF8": "1"})
     for src in [ROOT / "library", ROOT / "build/library"]:
         shutil.copytree(src, DIST / "library", dirs_exist_ok=True)
     public = ROOT / "web/public"
     shutil.copytree(public / "mc-assets", DIST / "mc-assets", dirs_exist_ok=True)
-    shutil.copyfile(public / "catalog.json", DIST / "catalog.json")
+    tmp_catalog = DIST / "catalog.tmp"
+    shutil.copyfile(public / "catalog.json", tmp_catalog)
+    tmp_catalog.replace(DIST / "catalog.json")
     if result := os.environ.get("STAMP_RESULT"):
         Path(result).write_text(json.dumps(dict(added=count, skipped=found-count,
             category=selected.parent.name, id=selected.name)), encoding="utf8")
