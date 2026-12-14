@@ -48,6 +48,10 @@ export type Stamp = {
   /** Who made the build and where it came from, from stamp.json. */
   author?: string;
   source?: string;
+  /** List view details from catalog.json: total blocks, the three most used, a one-line summary. */
+  blocks?: number;
+  main?: string[];
+  summary?: string;
 };
 
 type StampJson = {
@@ -75,7 +79,7 @@ export type Catalog = {
 };
 
 /** Slim index entry as written to catalog.json. */
-export type CatalogEntry = Pick<Stamp, "id" | "category" | "name" | "tags" | "size">;
+export type CatalogEntry = Pick<Stamp, "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary">;
 
 export const PREVIEW_COUNT = 4;
 
@@ -188,6 +192,8 @@ export type StampHudHandle = {
   visibleIds: () => string[];
   /** Put the cursor in the library search box. */
   focusSearch: () => void;
+  /** Switch the stamps between pictures and a list with names. */
+  toggleLayout: () => void;
   /** Leave the open category for the category list; false when already there. */
   back: () => boolean;
   /** Star or unstar the open stamp. */
@@ -200,15 +206,20 @@ export type StampHudHandle = {
   showBlockInfo: (html: string | null) => void;
 };
 
+export type LibraryLayout = "grid" | "list";
+
 type HudState = {
   tab: string;
   search: string;
   selectedId: string;
   favorites: string[];
+  layout: LibraryLayout;
 };
 
 const STORE = "schematic-stamp-book";
 export const LIBRARY_COLUMNS = 4;
+/** List view row height in px (thumbnail plus two lines of text), kept in step with .hud-row in styles.css. */
+export const LIST_ROW_HEIGHT = 64;
 
 const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
@@ -245,8 +256,16 @@ export function label(tab: string): string {
   return tab.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Next index in a 4-column library grid, or null if the key does not move. */
-export function nextLibraryIndex(index: number, count: number, key: string): number | null {
+/** Second line of a list row: the stamp's summary, else its size, block count and main materials. */
+export function rowDetail(stamp: Stamp): string {
+  const facts = [stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean).join(" · ");
+  if (stamp.summary) return stamp.summary;
+  const main = stamp.main?.length ? stamp.main.join(", ") : "";
+  return [facts, main].filter(Boolean).join(" · ");
+}
+
+/** Next index in the library grid (or a one-column list), or null if the key does not move. */
+export function nextLibraryIndex(index: number, count: number, key: string, columns = LIBRARY_COLUMNS): number | null {
   if (count <= 0 || !ARROW_KEYS.has(key)) return null;
   if (index < 0) {
     if (key === "ArrowRight" || key === "ArrowDown") return 0;
@@ -255,8 +274,8 @@ export function nextLibraryIndex(index: number, count: number, key: string): num
   let next = index;
   if (key === "ArrowLeft") next = index - 1;
   else if (key === "ArrowRight") next = index + 1;
-  else if (key === "ArrowUp") next = index - LIBRARY_COLUMNS;
-  else next = index + LIBRARY_COLUMNS;
+  else if (key === "ArrowUp") next = index - columns;
+  else next = index + columns;
   if (next < 0 || next >= count || next === index) return null;
   return next;
 }
@@ -286,6 +305,7 @@ export function mountStampHud(
     search: "",
     selectedId: "",
     favorites: [],
+    layout: "grid",
   };
 
   try {
@@ -293,6 +313,7 @@ export function mountStampHud(
   } catch {
     /* ignore */
   }
+  if (state.layout !== "list") state.layout = "grid";
 
   function save(): void {
     localStorage.setItem(
@@ -302,6 +323,7 @@ export function mountStampHud(
         search: state.search,
         selectedId: state.selectedId,
         favorites: state.favorites,
+        layout: state.layout,
       }),
     );
     const hash = state.selectedId
@@ -406,16 +428,43 @@ export function mountStampHud(
       const src = stamp.thumb || (stamp.previews && stamp.previews[0]) || "";
       const selected = stamp.id === state.selectedId ? " selected" : "";
       const where = state.tab === stamp.category ? "" : ` · ${label(stamp.category)}`;
+      if (state.layout === "list") {
+        const detail = rowDetail(stamp);
+        const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
+        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img data-src="${esc(src)}" alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
+        continue;
+      }
       html += `<button type="button" class="hud-thumb${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img data-src="${esc(src)}" alt="${esc(stamp.name)}" decoding="async"></button>`;
     }
     return html;
+  }
+
+  const libraryColumns = () => (state.layout === "list" ? 1 : LIBRARY_COLUMNS);
+
+  /** Switch the stamps between thumbnails and a list with names; the scroll stays on the selection. */
+  function setLayout(layout: LibraryLayout): void {
+    state.layout = layout;
+    save();
+    applyLayout();
+    const index = state.selectedId ? gridStamps.findIndex((s) => s.id === state.selectedId) : -1;
+    if (index >= 0) libraryGrid().reveal(index);
+    else libraryGrid().refresh();
+  }
+
+  function applyLayout(): void {
+    const grid = root.querySelector("#hud-library-grid") as HTMLElement;
+    grid.classList.toggle("as-list", state.layout === "list");
+    for (const btn of root.querySelectorAll<HTMLButtonElement>(".hud-layout [data-layout]")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.layout === state.layout));
+    }
   }
 
   function libraryGrid(): VirtualGrid {
     if (!vgrid) {
       const grid = root.querySelector("#hud-library-grid") as HTMLElement;
       const scroller = root.querySelector(".hud-library-scroll") as HTMLElement;
-      vgrid = createVirtualGrid(scroller, grid, LIBRARY_COLUMNS, tileHtml, () => thumbLoader.watch(grid));
+      vgrid = createVirtualGrid(scroller, grid, libraryColumns, tileHtml, () => thumbLoader.watch(grid), 3,
+        () => (state.layout === "list" ? LIST_ROW_HEIGHT : null));
     }
     return vgrid;
   }
@@ -667,6 +716,10 @@ export function mountStampHud(
           <button type="button" class="hud-back" id="hud-back" hidden title="Back to all categories (Backspace)" aria-label="Back to all categories">‹</button>
           <h2 id="hud-library-title">Stamps</h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
+          <span class="hud-layout" role="group" aria-label="Show stamps as">
+            <button type="button" data-layout="grid" title="Pictures (B switches)" aria-label="Show as pictures">▦</button>
+            <button type="button" data-layout="list" title="List with names (B switches)" aria-label="Show as a list">☰</button>
+          </span>
         </div>
         <input id="hud-search" type="search" placeholder="Search all stamps" autocomplete="off">
       </div>
@@ -705,6 +758,11 @@ export function mountStampHud(
     makeCollapsible(root.querySelector(panel) as HTMLElement, root.querySelector(head) as HTMLElement, key, name);
   fold(".hud-library", ".hud-library-head", "library", "stamps");
   root.querySelector("#hud-back")!.addEventListener("click", () => goBack());
+  root.querySelector(".hud-layout")!.addEventListener("click", (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-layout]");
+    if (btn) setLayout(btn.dataset.layout as LibraryLayout);
+  });
+  applyLayout();
   root.querySelector("#hud-categories")!.addEventListener("click", (event) => {
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>(".hud-cat[data-tab]");
     if (btn) openCategory(btn.dataset.tab!);
@@ -776,7 +834,7 @@ export function mountStampHud(
     }
     const stamps = gridStamps;
     const current = stamps.findIndex((stamp) => stamp.id === state.selectedId);
-    const next = nextLibraryIndex(current, stamps.length, event.key);
+    const next = nextLibraryIndex(current, stamps.length, event.key, libraryColumns());
     if (next === null) return;
     event.preventDefault();
     pickStamp(stamps[next]);
@@ -812,6 +870,9 @@ export function mountStampHud(
       return true;
     },
     visibleIds: () => gridStamps.map((stamp) => stamp.id),
+    toggleLayout() {
+      setLayout(state.layout === "list" ? "grid" : "list");
+    },
     focusSearch() {
       const library = root.querySelector<HTMLElement>(".hud-library");
       if (library?.classList.contains("collapsed")) library.querySelector<HTMLButtonElement>(".panel-fold")?.click();

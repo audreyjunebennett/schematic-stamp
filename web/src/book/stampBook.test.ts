@@ -91,3 +91,17 @@ describe("stampHud", () => {
     );
   });
 });
+
+describe("list view rows", () => {
+  it("prefers the summary, else size, blocks and main materials", async () => {
+    const { rowDetail } = await import("./stampBook");
+    const base = { id: "x", category: "boats", name: "X", previews: [], schem: "", materials: [] };
+    assert.equal(rowDetail({ ...base, summary: "A, B → Q · Lights the lamp." }), "A, B → Q · Lights the lamp.");
+    assert.equal(rowDetail({ ...base, size: "5×3×7", blocks: 40, main: ["Oak Planks", "Glass"] }), "5×3×7 · 40 blocks · Oak Planks, Glass");
+  });
+
+  it("moves one row at a time in the list", () => {
+    assert.equal(nextLibraryIndex(3, 9, "ArrowDown", 1), 4);
+    assert.equal(nextLibraryIndex(3, 9, "ArrowUp", 1), 2);
+  });
+});

@@ -556,7 +556,7 @@ body {
 /* Layers: a full panel under the stamps in the left column. */
 .hud-col > .hud-slices {
   flex: 0 1 auto;
-  max-height: 40%;
+  max-height: 50%;
   width: 100%;
 }
 .hud-col > .hud-slices.collapsed { flex: 0 0 auto; }
@@ -581,6 +581,62 @@ body {
   text-overflow: ellipsis;
 }
 .hud-nav-count { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.hud-layout { margin-left: auto; display: inline-flex; gap: 2px; }
+.hud-layout button {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.hud-layout button:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
+.hud-layout button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.14); }
+.hud-library.collapsed .hud-layout { display: none; }
+
+/* List view: one row per stamp, picture on the left, name and a line of details beside it. */
+.hud-library-grid.as-list { grid-template-columns: 1fr; gap: 4px; }
+.hud-library-grid.as-list .hud-row {
+  aspect-ratio: auto;
+  height: 60px; /* LIST_ROW_HEIGHT (64) minus the 4px gap */
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 3px 0.4rem 3px 3px;
+  text-align: left;
+  color: var(--text);
+  font: inherit;
+  contain-intrinsic-size: auto 60px;
+}
+.hud-library-grid.as-list .hud-row img {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.hud-row-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.hud-row-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hud-row-cat { margin-left: 0.4rem; font-weight: 400; color: var(--muted); font-size: 0.7rem; }
+.hud-row-detail {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .hud-back {
   flex: 0 0 auto;
   width: 1.6rem;
@@ -829,7 +885,7 @@ kbd {
   min-height: 0;
 }
 .hud-info[hidden] { display: none; }
-.hud-col > .hud-materials { flex: 1 1 0; }
+.hud-col > .hud-materials:not(.collapsed) { flex: 1 1 0; }
 .hud-col > .hud-info { flex: 0 1 auto; max-height: 48%; }
 .hud-info-head {
   margin: 0 0 0.35rem;

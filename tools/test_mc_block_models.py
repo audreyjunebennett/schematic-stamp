@@ -83,6 +83,20 @@ class McBlockModelTests(unittest.TestCase):
         self.assertGreater(max(right), 1 - 1e-6)
         self.assertGreater(min(single), 0.05)
 
+    def test_large_chest_halves_use_their_own_sheets_without_a_seam_face(self) -> None:
+        for half in ("left", "right"):
+            quads = self.assets.bake_quads(f"minecraft:chest[facing=north,type={half},waterlogged=false]")
+            self.assertTrue(all(q["tex"].startswith(f"entity/chest/normal_{half}@") for q in quads[:8]), half)
+            self.assertEqual(len(quads), 13)  # base and lid lose their inner side; the latch keeps 5 faces
+            for quad in quads:
+                self._assert_real_texture(quad["tex"])
+
+    def test_copper_chests_use_their_sheet(self) -> None:
+        from mc_block_models import chest_sheet_for
+        self.assertEqual(chest_sheet_for("minecraft:waxed_weathered_copper_chest"), "entity/chest/copper_weathered")
+        self.assertEqual(chest_sheet_for("minecraft:copper_chest"), "entity/chest/copper")
+        self.assertIsNone(chest_sheet_for("minecraft:barrel"))
+
     def _assert_real_texture(self, tex_id: str) -> None:
         im = self.assets.load_texture(tex_id)
         self.assertNotEqual(im.getpixel((8, 8))[:3], (246, 0, 246), tex_id)

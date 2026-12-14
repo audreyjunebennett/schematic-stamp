@@ -115,5 +115,26 @@ class ShoppingListTests(unittest.TestCase):
         )
 
 
+
+class ListViewDetailTests(unittest.TestCase):
+    def test_summary_names_ports_then_first_sentence(self) -> None:
+        import json, tempfile
+        from shopping_list import stamp_summary
+        with tempfile.TemporaryDirectory() as tmp:
+            stamp = Path(tmp)
+            (stamp / "stamp.json").write_text(json.dumps({
+                "description": "Both inputs on lights the lamp. Second sentence is dropped.",
+                "circuit": {"ports": [{"name": "A", "kind": "input"}, {"name": "B", "kind": "input"}, {"name": "Q", "kind": "output"}]},
+            }), encoding="utf-8")
+            self.assertEqual(stamp_summary(stamp), "A, B → Q · Both inputs on lights the lamp.")
+
+    def test_details_only_in_the_web_index(self) -> None:
+        from shopping_list import slim_record
+        record = {"id": "x", "category": "boats", "name": "X", "size": "1×1×1", "summary": "s",
+                  "materials": [{"name": "Oak Planks", "count": 9}, {"name": "Glass", "count": 2}]}
+        self.assertNotIn("blocks", slim_record(record))
+        detailed = slim_record(record, details=True)
+        self.assertEqual((detailed["blocks"], detailed["main"], detailed["summary"]), (11, ["Oak Planks", "Glass"], "s"))
+
 if __name__ == "__main__":
     unittest.main()

@@ -40,6 +40,10 @@ const TRIANGLES: Array<[number, number, number]> = [
   [0, 1, 2],
   [0, 2, 3],
 ];
+const FLIPPED_TRIANGLES: Array<[number, number, number]> = [
+  [0, 1, 3],
+  [1, 2, 3],
+];
 
 export function baseName(state: string): string {
   const bracket = state.indexOf("[");
@@ -81,6 +85,53 @@ function neighborOk(
   return !assets.states[neighbor]?.opaque;
 }
 
+/** Brightness of a face corner by how many of its three outside neighbours are solid (Minecraft's smooth lighting). */
+export const AO_LEVELS = [0.58, 0.72, 0.86, 1];
+
+/** Corner shade from the two edge neighbours and the diagonal one: 3 = open, 0 = boxed in. */
+export function aoLevel(side1: boolean, side2: boolean, corner: boolean): number {
+  if (side1 && side2) return 0;
+  return 3 - Number(side1) - Number(side2) - Number(corner);
+}
+
+/**
+ * Per-corner ambient occlusion for a quad on the outside of its block, or null when the quad is
+ * slanted or inset (torches, slab tops, panes), which keep flat shading.
+ */
+function quadOcclusion(
+  verts: number[][],
+  x: number,
+  y: number,
+  z: number,
+  solidAt: (x: number, y: number, z: number) => boolean,
+): number[] | null {
+  const [a, b, c] = verts;
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  const len = Math.hypot(n[0], n[1], n[2]);
+  if (len === 0) return null;
+  const axis = [0, 1, 2].find((i) => Math.abs(n[i]) / len > 0.999);
+  if (axis === undefined) return null;
+  const plane = a[axis];
+  const out = plane >= 0.999 ? 1 : plane <= 0.001 ? -1 : 0;
+  if (out === 0 || Math.sign(n[axis]) !== out) return null;
+  const [t1, t2] = [0, 1, 2].filter((i) => i !== axis);
+  const base = [x, y, z];
+  base[axis] += out;
+  const solid = (d1: number, d2: number) => {
+    const p = base.slice();
+    p[t1] += d1;
+    p[t2] += d2;
+    return solidAt(p[0], p[1], p[2]);
+  };
+  return verts.map((v) => {
+    const s1 = v[t1] < 0.5 ? -1 : 1;
+    const s2 = v[t2] < 0.5 ? -1 : 1;
+    return AO_LEVELS[aoLevel(solid(s1, 0), solid(0, s2), solid(s1, s2))];
+  });
+}
+
 export function buildSchematicMesh(
   width: number,
   height: number,
@@ -96,6 +147,12 @@ export function buildSchematicMesh(
   const colors: number[] = [];
   const stateAt = (x: number, y: number, z: number): string =>
     palette[blocks[idxXyz(x, y, z, width, length)]] ?? "minecraft:air";
+  const solidAt = (x: number, y: number, z: number): boolean => {
+    if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= length) return false;
+    const state = stateAt(x, y, z);
+    if (isEmpty(state, empty, x, y, z, hidden)) return false;
+    return assets.states[state]?.opaque ?? false;
+  };
 
   for (let z = 0; z < length; z++) {
     for (let y = 0; y < height; y++) {
@@ -109,13 +166,16 @@ export function buildSchematicMesh(
             continue;
           }
           const [tr, tg, tb] = quad.tint;
-          const color = [tr * quad.shade, tg * quad.shade, tb * quad.shade];
-          for (const [a, b, c] of TRIANGLES) {
+          const ao = quad.verts.length === 4 ? quadOcclusion(quad.verts, x, y, z, solidAt) : null;
+          // Split along the brighter diagonal so the shading doesn't show a crease.
+          const flip = ao !== null && ao[0] + ao[2] < ao[1] + ao[3];
+          for (const [a, b, c] of flip ? FLIPPED_TRIANGLES : TRIANGLES) {
             for (const k of [a, b, c]) {
               const [px, py, pz] = quad.verts[k];
+              const light = quad.shade * (ao ? ao[k] : 1);
               positions.push(px + x, py + y, pz + z);
               uvs.push(quad.uvs[k][0], quad.uvs[k][1]);
-              colors.push(color[0], color[1], color[2]);
+              colors.push(tr * light, tg * light, tb * light);
             }
           }
         }

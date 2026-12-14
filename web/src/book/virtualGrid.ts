@@ -30,14 +30,20 @@ export function rowWindow(
   return [first, last];
 }
 
+/**
+ * `columns` and `fixedRowHeight` are read on every render, so a layout switch (grid ↔ list) only needs
+ * a refresh. With no fixed row height, tiles are square: as tall as one column is wide.
+ */
 export function createVirtualGrid(
   scroller: HTMLElement,
   grid: HTMLElement,
-  columns: number,
+  columnsOf: number | (() => number),
   renderTiles: (start: number, end: number) => string,
   afterRender: () => void,
   overscan = 3,
+  fixedRowHeight: () => number | null = () => null,
 ): VirtualGrid {
+  const cols = () => Math.max(1, typeof columnsOf === "function" ? columnsOf() : columnsOf);
   let count = 0;
   let shown: [number, number] = [0, -1];
   let raf = 0;
@@ -46,15 +52,16 @@ export function createVirtualGrid(
     const style = getComputedStyle(grid);
     const gap = parseFloat(style.rowGap || style.gap || "0") || 0;
     const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    const tile = Math.max(1, (grid.clientWidth - padX - gap * (columns - 1)) / columns);
+    const columns = cols();
+    const tile = fixedRowHeight() ?? Math.max(1, (grid.clientWidth - padX - gap * (columns - 1)) / columns);
     // Content above the grid in the same scroller (e.g. matching categories) shifts every row down.
     const offset = grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-    return { gap, rowHeight: tile + gap, offset };
+    return { gap, rowHeight: tile + gap, offset, columns };
   }
 
   function render(force = false): void {
+    const { gap, rowHeight, offset, columns } = metrics();
     const rows = Math.ceil(count / columns);
-    const { gap, rowHeight, offset } = metrics();
     const top = Math.max(0, scroller.scrollTop - offset);
     const [firstRow, lastRow] = rowWindow(top, scroller.clientHeight || 400, rowHeight, rows, overscan);
     const start = firstRow * columns;
@@ -88,7 +95,7 @@ export function createVirtualGrid(
     refresh: () => render(true),
     reveal(index) {
       if (index < 0 || index >= count) return;
-      const { rowHeight, offset } = metrics();
+      const { rowHeight, offset, columns } = metrics();
       const top = offset + Math.floor(index / columns) * rowHeight;
       if (top < scroller.scrollTop) scroller.scrollTop = top;
       else if (top + rowHeight > scroller.scrollTop + scroller.clientHeight) {

@@ -72,6 +72,38 @@ def stamp_tags(stamp_dir: Path) -> list[str]:
     return []
 
 
+def first_sentence(text: str, limit: int = 110) -> str:
+    """The first sentence of a description, cut at a word near the limit."""
+    text = " ".join(text.split())
+    for end in (". ", "! ", "? "):
+        cut = text.find(end)
+        if 0 < cut < len(text):
+            text = text[: cut + 1]
+            break
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0].rstrip(",;:–-") + "…"
+    return text
+
+
+def stamp_summary(stamp_dir: Path) -> str:
+    """One line for the list view: a circuit's inputs and outputs, then its description's first sentence."""
+    stamp_json = stamp_dir / "stamp.json"
+    if not stamp_json.is_file():
+        return ""
+    data = json.loads(stamp_json.read_text(encoding="utf-8"))
+    parts: list[str] = []
+    ports = (data.get("circuit") or {}).get("ports") if isinstance(data.get("circuit"), dict) else None
+    if ports:
+        ins = [p.get("name", "") for p in ports if p.get("kind") == "input"]
+        outs = [p.get("name", "") for p in ports if p.get("kind") == "output"]
+        if ins or outs:
+            parts.append(f"{', '.join(ins) or '—'} → {', '.join(outs) or '—'}")
+    description = data.get("description")
+    if isinstance(description, str) and description.strip():
+        parts.append(first_sentence(description))
+    return " · ".join(parts)
+
+
 def stamp_materials(stamp_dir: Path, jar: Path) -> list[dict[str, object]]:
     materials_path = generated(stamp_dir, "materials.json")
     if materials_path.is_file():
@@ -184,8 +216,9 @@ def write_lists_html(out_path: Path, summary: list[tuple[str, int]]) -> None:
     out_path.write_text("\n".join(parts), encoding="utf-8")
 
 
-def slim_record(record: dict) -> dict:
-    """Index entry: everything else is derived from category + id or loaded on demand."""
+def slim_record(record: dict, details: bool = False) -> dict:
+    """Index entry: everything else is derived from category + id or loaded on demand.
+    With details (the web viewer's list view): block count, main materials and a one-line summary."""
     slim = {
         "id": record["id"],
         "category": record["category"],
@@ -195,6 +228,13 @@ def slim_record(record: dict) -> dict:
     tags = [t for t in record.get("tags") or [] if t != record["category"]]
     if tags:
         slim["tags"] = tags
+    materials = record.get("materials") or []
+    if details and materials:
+        slim["blocks"] = sum(int(m["count"]) for m in materials)
+        top = sorted(materials, key=lambda m: -int(m["count"]))[:3]
+        slim["main"] = [str(m["name"]) for m in top]
+    if details and record.get("summary"):
+        slim["summary"] = record["summary"]
     return slim
 
 
@@ -238,7 +278,7 @@ def write_catalog_js(
 def write_catalog_json(out_path: Path, categories: list[str], stamps: list[dict]) -> None:
     """Viewer index; the viewer fetches /library/<category>/<id>/materials.json on select."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"categories": categories, "stamps": [slim_record(r) for r in stamps]}
+    payload = {"categories": categories, "stamps": [slim_record(r, details=True) for r in stamps]}
     out_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
@@ -263,6 +303,7 @@ def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) ->
         "category": category,
         "name": stamp_name(stamp_dir),
         "tags": stamp_tags(stamp_dir),
+        "summary": stamp_summary(stamp_dir),
         "size": f"{width}×{height}×{length}",
         "previews": [preview_href(guides_dir, stamp_dir, index) for index in range(PREVIEW_COUNT)],
         "schem": Path(os.path.relpath(stamp_dir / "schematic.schem", start=guides_dir)).as_posix(),
@@ -323,7 +364,7 @@ def main() -> None:
     categories = list(CATALOGS) if args.all else [args.category]
     summary: list[tuple[str, int]] = []
     records: list[dict] = []
-    with StampCache("guide-records") as cache:
+    with StampCache("guide-records", version=2) as cache:
         for category in categories:
             category_records = process_category(args.library, guides_dir, category, args.jar, cache)
             if category_records:

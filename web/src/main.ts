@@ -8,6 +8,7 @@ import { itemIdFromState } from "./schem/itemId";
 import { idxXyz } from "./schem/parseSchem";
 import { pickVoxel } from "./viewer/blockPick";
 import { createBlockGrid } from "./viewer/blockGrid";
+import { createRedstoneLabels } from "./viewer/redstoneLabels";
 import { mountCameraToolbar } from "./viewer/cameraToolbar";
 import { createHoverOutline } from "./viewer/hoverOutline";
 import { cellXyz, createMarkOutline } from "./viewer/markOutline";
@@ -36,7 +37,14 @@ const statusEl = document.getElementById("status")!;
 
 const ctx = initScene(world);
 const blockGrid = createBlockGrid(ctx.scene, ctx.renderer);
+const NUMBERS_KEY = "schematic-stamp-numbers";
+const redstoneLabels = createRedstoneLabels(ctx.scene, localStorage.getItem(NUMBERS_KEY) !== "off");
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
+  numbersOn: redstoneLabels.enabled(),
+  onNumbersToggle(on) {
+    redstoneLabels.setEnabled(on);
+    localStorage.setItem(NUMBERS_KEY, on ? "on" : "off");
+  },
   onGridToggle(on) {
     blockGrid.setEnabled(on);
     if (on) refreshBlockGrid();
@@ -106,6 +114,10 @@ function hiddenVoxel(x: number, y: number, z: number): boolean {
   return state ? voxelHiddenBySlices(state, x, y, z) : false;
 }
 
+function refreshRedstoneLabels(): void {
+  redstoneLabels.set(loaded?.volume ?? null, loaded?.mesh ?? null, hiddenVoxel);
+}
+
 function refreshBlockGrid(): void {
   if (!loaded) {
     blockGrid.set(null, null, new Set());
@@ -123,6 +135,7 @@ function scheduleSliceRebuild(): void {
     if (!loaded || !assetsReady || !state) return;
     applySliceMask(loaded, assetsReady.assets, (x, y, z) => voxelHiddenBySlices(state, x, y, z));
     sliceRebuilds++;
+    refreshRedstoneLabels();
     if (blockGrid.enabled()) refreshBlockGrid();
     clearHover();
   });
@@ -263,6 +276,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     loaded = null;
     slices?.setVolume(null);
     refreshBlockGrid();
+    refreshRedstoneLabels();
     clearHover();
     const next = await loadSchematicMesh(stamp.schem, assetsReady.assets, assetsReady.texture);
     if (gen !== loadGen) {
@@ -278,6 +292,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     slices?.setVolume(next.volume);
     showSettingsOutline();
     ctx.scene.add(next.group);
+    refreshRedstoneLabels();
     if (blockGrid.enabled()) refreshBlockGrid();
     const focus = schematicFocus(next.mesh);
     camera.setFit(focus.center, focus.extent);
@@ -309,9 +324,11 @@ function mountShortcutsAndExtras(): void {
     { group: "Camera", keys: ["Q", "−"], match: ["q", "-", "_"], label: "Move farther", run: () => camera.act("out") },
     { group: "Camera", keys: ["R", "Home"], match: ["r", "Home"], label: "Reset the view", run: () => camera.act("recenter") },
     { group: "Camera", keys: ["G"], match: ["g"], label: "Outline every block", run: () => camera.toggleGrid() },
+    { group: "Camera", keys: ["N"], match: ["n"], label: "Redstone numbers (dust power, repeater delay)", run: () => camera.toggleNumbers() },
     { group: "Stamps", keys: ["← → ↑ ↓"], match: [], label: "Move through the stamps shown", run: () => {} },
     { group: "Stamps", keys: ["/"], match: ["/"], label: "Search (everything, or the open category)", run: () => hud?.focusSearch() },
     { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => hud?.back() },
+    { group: "Stamps", keys: ["B"], match: ["b"], label: "Show stamps as pictures or a list", run: () => hud?.toggleLayout() },
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Star or unstar the open stamp", run: () => hud?.toggleStar() },
     { group: "Layers", keys: ["V"], match: ["v"], label: "Switch vertical / horizontal layers", run: () => slices?.toggleAxis() },
     { group: "Layers", keys: ["0"], match: ["0"], label: "Show every layer again", run: () => slices?.showAll() },

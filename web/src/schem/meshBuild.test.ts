@@ -80,3 +80,13 @@ describe("buildSchematicMesh", () => {
     }
   });
 });
+
+describe("ambient occlusion", () => {
+  it("darkens a corner by its solid neighbours, fully when both edges are solid", async () => {
+    const { aoLevel } = await import("./meshBuild");
+    assert.equal(aoLevel(false, false, false), 3);
+    assert.equal(aoLevel(false, false, true), 2);
+    assert.equal(aoLevel(true, false, true), 1);
+    assert.equal(aoLevel(true, true, false), 0);
+  });
+});

@@ -78,6 +78,22 @@ def redstone_wire_color(state: str) -> tuple[float, float, float]:
     return (red, green, blue)
 
 
+def chest_sheet_for(base: str) -> str | None:
+    """Entity sheet for a chest block (plain, trapped, ender, or copper at any age, waxed or not)."""
+    fixed = {
+        "minecraft:chest": "entity/chest/normal",
+        "minecraft:trapped_chest": "entity/chest/trapped",
+        "minecraft:ender_chest": "entity/chest/ender",
+    }
+    if base in fixed:
+        return fixed[base]
+    name = base.removeprefix("minecraft:").removeprefix("waxed_")
+    if name.endswith("copper_chest"):
+        age = name.removesuffix("copper_chest").rstrip("_")
+        return f"entity/chest/copper_{age}" if age else "entity/chest/copper"
+    return None
+
+
 def parse_state(state: str) -> tuple[str, dict[str, str]]:
     if "[" not in state:
         return state, {}
@@ -450,13 +466,9 @@ class MinecraftAssets:
         if base == "minecraft:decorated_pot":
             return self._decorated_pot_quads(props)
 
-        if base in ("minecraft:chest", "minecraft:trapped_chest", "minecraft:ender_chest"):
-            tex_map = {
-                "minecraft:chest": "entity/chest/normal",
-                "minecraft:trapped_chest": "entity/chest/trapped",
-                "minecraft:ender_chest": "entity/chest/ender",
-            }
-            return self._chest_quads(tex_map[base], props.get("facing", "north"), props.get("type", "single"))
+        chest_sheet = chest_sheet_for(base)
+        if chest_sheet:
+            return self._chest_quads(chest_sheet, props.get("facing", "north"), props.get("type", "single"))
 
         if base.endswith("_shulker_box") or base == "minecraft:shulker_box":
             return self._shulker_quads(base)
@@ -530,9 +542,16 @@ class MinecraftAssets:
 
         A large chest's halves reach across the seam to meet, with one latch over the seam: facing
         north, the left half joins its partner to the east and the right half to the west.
+        Each half of a large chest has its own sheet (`<sheet>_left`, `<sheet>_right`), 15 pixels wide
+        with the seam side left blank, so the pair reads as one chest without a border down the middle.
+        The sheets are drawn for a mirrored model, so a sheet's west strip is the block's east face.
         """
         rot_y = {"north": 0, "east": 90, "south": 180, "west": 270}.get(facing, 0)
         x0, x1 = {"left": (1.0, 16.0), "right": (0.0, 15.0)}.get(half, (1.0, 15.0))
+        double = half in ("left", "right") and not sheet.endswith("/ender")
+        if double:
+            sheet = f"{sheet}_{half}"
+        w = 15 if double else 14
         latch_x = {"left": (15.0, 16.0), "right": (0.0, 1.0)}.get(half, (7.0, 9.0))
 
         def region(x: int, y: int, w: int, h: int) -> str:
@@ -547,30 +566,24 @@ class MinecraftAssets:
             textures = {side: tex for side, (tex, _) in faces.items()}
             return self._element_quads(elem, textures, 0, rot_y, False)
 
-        flipped = [0.0, 16.0, 16.0, 0.0]
-        plain = [0.0, 0.0, 16.0, 16.0]
-        quads = box(
-            (x0, 0.0, 1.0),
-            (x1, 10.0, 15.0),
-            {
-                "down": (region(14, 19, 14, 14), plain),
-                "north": (region(42, 33, 14, 10), flipped),
-                "south": (region(14, 33, 14, 10), flipped),
-                "east": (region(28, 33, 14, 10), flipped),
-                "west": (region(0, 33, 14, 10), flipped),
-            },
-        )
-        quads += box(
-            (x0, 10.0, 1.0),
-            (x1, 14.0, 15.0),
-            {
-                "up": (region(28, 0, 14, 14), plain),
-                "north": (region(42, 14, 14, 4), flipped),
-                "south": (region(14, 14, 14, 4), flipped),
-                "east": (region(28, 14, 14, 4), flipped),
-                "west": (region(0, 14, 14, 4), flipped),
-            },
-        )
+        # Mirrored along x like the sheets: front, back, top and bottom read right to left.
+        flipped = [16.0, 16.0, 0.0, 0.0]
+        plain = [16.0, 0.0, 0.0, 16.0]
+        side_flipped = [0.0, 16.0, 16.0, 0.0]
+        def sides(v: int, h: int) -> dict[str, tuple[str, list[float]]]:
+            faces = {
+                "north": (region(14 + 14 + w, v, w, h), flipped),
+                "south": (region(14, v, w, h), flipped),
+                "east": (region(0, v, 14, h), side_flipped),
+                "west": (region(14 + w, v, 14, h), side_flipped),
+            }
+            seam = {"left": "east", "right": "west"}.get(half) if double else None
+            if seam:
+                del faces[seam]
+            return faces
+
+        quads = box((x0, 0.0, 1.0), (x1, 10.0, 15.0), {"down": (region(14, 19, w, 14), plain), **sides(33, 10)})
+        quads += box((x0, 10.0, 1.0), (x1, 14.0, 15.0), {"up": (region(14 + w, 0, w, 14), plain), **sides(14, 4)})
         latch = region(1, 1, 2, 4)
         quads += box(
             (latch_x[0], 7.0, 0.0),
