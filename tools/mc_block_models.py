@@ -146,11 +146,12 @@ def texture_sprite(value: object) -> str:
 
 
 class MinecraftAssets:
-    def __init__(self, jar_path: Path) -> None:
+    def __init__(self, jar_path: Path, resource_pack: Path | None = None) -> None:
         if not jar_path.is_file():
             raise FileNotFoundError(f"Minecraft jar not found: {jar_path}")
         self.jar_path = jar_path
         self._zip = zipfile.ZipFile(jar_path)
+        self._pack = zipfile.ZipFile(resource_pack) if resource_pack else None
         self._json_cache: dict[str, dict] = {}
         self._tex_cache: dict[str, Image.Image] = {}
         self._resolved_models: dict[str, dict] = {}
@@ -159,7 +160,15 @@ class MinecraftAssets:
         self._quad_cache: dict[str, list[dict]] = {}
 
     def close(self) -> None:
+        if self._pack:
+            self._pack.close()
         self._zip.close()
+
+    def _read_asset(self, name: str) -> bytes:
+        # Resolve every parent, model and texture separately, just like a pack overlay.
+        if self._pack and name in self._pack.NameToInfo:
+            return self._pack.read(name)
+        return self._zip.read(name)
 
     def _read_json(self, asset_path: str) -> dict | None:
         hit = self._json_cache.get(asset_path)
@@ -167,7 +176,7 @@ class MinecraftAssets:
             return hit
         name = f"assets/minecraft/{asset_path}"
         try:
-            data = json.loads(self._zip.read(name))
+            data = json.loads(self._read_asset(name))
         except KeyError:
             return None
         self._json_cache[asset_path] = data
@@ -182,7 +191,7 @@ class MinecraftAssets:
         file_path, _, region = path.partition("@")
         zip_name = f"assets/minecraft/textures/{file_path}.png"
         try:
-            im = Image.open(io.BytesIO(self._zip.read(zip_name))).convert("RGBA")
+            im = Image.open(io.BytesIO(self._read_asset(zip_name))).convert("RGBA")
         except KeyError:
             im = missing_texture()
             self._tex_cache[path] = im
@@ -256,6 +265,8 @@ class MinecraftAssets:
         if ns and ns != "minecraft":
             self._baked_states[state] = []
             return []
+        if name == "target":  # Vanilla models ignore this property. Packs can display it.
+            props.setdefault("power", "0")
         blockstate = self._read_json(f"blockstates/{name}.json")
         applies: list[dict] = []
         if blockstate is None:

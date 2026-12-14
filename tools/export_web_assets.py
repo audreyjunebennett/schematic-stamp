@@ -21,6 +21,7 @@ import argparse
 import json
 from pathlib import Path
 
+import stamp_config
 from item_icons import (
     DEFAULT_INGAME_ICON_DIR,
     collect_item_ids_from_catalog,
@@ -80,11 +81,12 @@ def export_state(
     return {"opaque": assets.is_opaque(state), "quads": quads_out}
 
 
-def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | None) -> dict:
+def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | None,
+                      resource_pack: Path | None = None, *, pack_name: str | None = None) -> dict:
     print("Collecting blockstates from library schematics...")
     states = collect_states(library, category)
     print(f"{len(states)} unique blockstates")
-    assets = MinecraftAssets(jar)
+    assets = MinecraftAssets(jar, resource_pack)
     try:
         tex_ids: list[str] = []
         for state in states:
@@ -103,6 +105,8 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
             "atlas": "atlas.png",
             "states": baked,
         }
+        if pack_name:
+            payload["packName"] = pack_name
         out_dir.mkdir(parents=True, exist_ok=True)
         atlas.save(out_dir / "atlas.png", "PNG")
         (out_dir / "states.json").write_text(
@@ -111,6 +115,8 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
         )
         print(f"Wrote {out_dir / 'atlas.png'} ({atlas.size[0]}x{atlas.size[1]})")
         print(f"Wrote {out_dir / 'states.json'} ({len(baked)} states)")
+        if resource_pack:
+            return payload  # Shared shopping list icons stay vanilla.
         item_ids = collect_item_ids_from_library(library) or collect_item_ids_from_states(
             states, set(EMPTY_BLOCKS)
         )
@@ -146,7 +152,10 @@ def main() -> None:
         finally:
             assets.close()
         return
-    export_web_assets(args.library, args.out, args.jar, args.category)
+    pack = stamp_config.resource_pack()
+    if pack:
+        export_web_assets(args.library, args.out / "pack", args.jar, args.category, pack)
+    export_web_assets(args.library, args.out, args.jar, args.category, pack_name=pack.stem if pack else None)
 
 
 if __name__ == "__main__":

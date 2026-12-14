@@ -14,6 +14,7 @@ export type BakedState = {
 export type McAssets = {
   empty: string[];
   atlas: string;
+  packName?: string;
   states: Record<string, BakedState>;
 };
 
