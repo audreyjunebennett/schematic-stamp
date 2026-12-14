@@ -1,3 +1,4 @@
+import { mountImport } from './importStamps';
 import { ITEM_ICON_DISPLAY, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
@@ -820,6 +821,7 @@ export function mountStampHud(
 
   bindLibraryClicks();
   const search = root.querySelector("#hud-search") as HTMLInputElement;
+  mountImport(search, STORE);
   search.value = state.search || "";
   search.addEventListener("input", (event) => {
     state.search = (event.target as HTMLInputElement).value;

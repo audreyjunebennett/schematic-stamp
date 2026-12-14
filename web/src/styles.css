@@ -983,3 +983,19 @@ kbd {
 .hud-materials li.done .tick::after { content: "✓"; display: block; text-align: center; line-height: 1.05rem; font-size: 0.8rem; color: var(--gold); }
 .hud-materials li.done .item-name, .hud-materials li.done .count { opacity: 0.45; text-decoration: line-through; }
 .hud-materials li.done .item-icon { opacity: 0.45; }
+
+.stamp-import-row { display:flex; gap:6px; }
+.stamp-import-row input { min-width:0; flex:1; }
+.hud-library.collapsed .stamp-import-row { display:none; }
+.stamp-import-row button, .stamp-import button, .stamp-import select {
+  background:rgba(var(--accent-rgb),.1); color:var(--accent); border:1px solid var(--line);
+  border-radius:6px; font:inherit; padding:5px 9px; cursor:pointer;
+}
+.stamp-import-row button:hover, .stamp-import button:hover { border-color:var(--accent); }
+.stamp-import { background:rgb(var(--panel-rgb)); color:var(--text); border:1px solid var(--line); border-radius:14px; padding:24px; max-width:380px; }
+.stamp-import::backdrop { background:#0009; }
+.stamp-import h2 { margin:0; color:var(--accent); }
+.stamp-import input { display:block; margin-top:18px; max-width:100%; }
+.stamp-import footer { display:flex; justify-content:flex-end; gap:10px; }
+.stamp-import button:disabled { opacity:.5; cursor:default; }
+.stamp-import select option { background:rgb(var(--panel-rgb)); }
