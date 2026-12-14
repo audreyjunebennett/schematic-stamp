@@ -183,7 +183,7 @@ class MinecraftAssets:
         return data
 
     def load_texture(self, tex_id: str) -> Image.Image:
-        """A 16x16 texture; `path@x,y,w,h` cuts that pixel region out of an entity sheet first."""
+        """A square tile, retaining pack detail up to 64px; `path@x,y,w,h` cuts that pixel region out of an entity sheet first."""
         path = _norm_tex_id(tex_id)
         hit = self._tex_cache.get(path)
         if hit is not None:
@@ -202,8 +202,9 @@ class MinecraftAssets:
             im = im.crop((x, y, x + w, y + h))
         elif height > width:
             im = im.crop((0, 0, width, width))
-        if width != 16:
-            im = im.resize((16, 16), Image.Resampling.NEAREST)
+        size = min(64, max(16, im.width)) if self._pack and not region else 16
+        if im.size != (size, size):
+            im = im.resize((size, size), Image.Resampling.NEAREST)
         self._tex_cache[path] = im
         return im
 
