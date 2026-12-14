@@ -33,6 +33,11 @@ def _setting(env: str, key: str) -> Path | None:
     return Path(os.path.expandvars(os.path.expanduser(str(value)))) if value else None
 
 
+def resource_pack() -> Path | None:
+    """Optional local resource pack for the browser's 3D models."""
+    return _setting("STAMP_RESOURCE_PACK", "resourcePack")
+
+
 def _launcher_jars() -> list[Path]:
     homes: list[Path] = []
     appdata = os.environ.get("APPDATA")

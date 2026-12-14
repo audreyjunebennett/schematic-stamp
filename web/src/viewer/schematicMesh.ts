@@ -18,11 +18,12 @@ function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferG
   return geometry;
 }
 
-export async function loadMcAssets(): Promise<{ assets: McAssets; texture: THREE.Texture }> {
-  const res = await fetch("/mc-assets/states.json");
-  if (!res.ok) throw new Error("Missing /mc-assets/states.json — run tools/export_web_assets.py");
+export async function loadMcAssets(pack = false): Promise<{ assets: McAssets; texture: THREE.Texture }> {
+  const root = pack ? "/mc-assets/pack" : "/mc-assets";
+  const res = await fetch(root + "/states.json");
+  if (!res.ok) throw new Error("Missing " + root + "/states.json — run tools/export_web_assets.py");
   const assets = (await res.json()) as McAssets;
-  const texture = await new THREE.TextureLoader().loadAsync("/mc-assets/atlas.png");
+  const texture = await new THREE.TextureLoader().loadAsync(root + "/atlas.png");
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;

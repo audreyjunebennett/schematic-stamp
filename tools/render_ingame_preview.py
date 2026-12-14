@@ -59,17 +59,17 @@ def pack_atlas(
     n = max(1, len(unique))
     cols = max(1, int(math.ceil(math.sqrt(n))))
     rows = int(math.ceil(n / cols))
-    cell = 16
+    tiles = [missing_texture() if key == "__missing__" else assets.load_texture(key) for key in unique]
+    cell = max((im.width for im in tiles), default=16)
     atlas = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
     uv_map: dict[str, tuple[float, float, float, float]] = {}
     tw, th = atlas.size
     for i, tex_id in enumerate(unique):
         row, col = divmod(i, cols)
         x0, y0 = col * cell, row * cell
-        if tex_id == "__missing__":
-            im = missing_texture()
-        else:
-            im = assets.load_texture(tex_id)
+        im = tiles[i]
+        if im.size != (cell, cell):
+            im = im.resize((cell, cell), Image.Resampling.NEAREST)
         atlas.paste(im, (x0, y0))
         uv_map[tex_id] = (x0 / tw, y0 / th, (x0 + cell) / tw, (y0 + cell) / th)
     return atlas, uv_map
