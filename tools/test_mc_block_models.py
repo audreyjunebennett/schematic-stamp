@@ -17,6 +17,24 @@ class McBlockModelTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.assets.close()
 
+    def test_omitted_model_properties_use_vanilla_defaults(self) -> None:
+        states = {
+            "barrel": "barrel[facing=north,open=false]",
+            "comparator[facing=south,mode=subtract]": "comparator[facing=south,mode=subtract,powered=false]",
+            "redstone_lamp": "redstone_lamp[lit=false]",
+            "redstone_torch": "redstone_torch[lit=true]",
+            "redstone_wall_torch[facing=south]": "redstone_wall_torch[facing=south,lit=true]",
+            "redstone_wire": "redstone_wire[east=none,north=none,power=0,south=none,west=none]",
+            "repeater[facing=west,delay=4]": "repeater[facing=west,delay=4,locked=false,powered=false]",
+            "repeater[facing=north,delay=1,powered=true]": "repeater[facing=north,delay=1,locked=false,powered=true]",
+        }
+        for partial, complete in states.items():
+            with self.subTest(state=partial):
+                quads = self.assets.bake_quads(f"minecraft:{partial}")
+                self.assertTrue(quads)
+                self.assertEqual(quads, self.assets.bake_quads(f"minecraft:{complete}"))
+                self.assertNotIn("block/missing", {q["tex"] for q in quads})
+
     def test_rotated_cube_culls_against_the_correct_neighbour(self) -> None:
         for block, flag in (("observer", "powered"), ("dropper", "triggered")):
             for facing in FACE_NORMALS:
