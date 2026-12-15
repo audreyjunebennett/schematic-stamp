@@ -768,11 +768,16 @@ export function mountStampHud(
     const on = picked.has(stamp.id) ? " picked" : "";
     const badge = `<span class="lic lic-${lic.kind}" title="${esc(lic.title)}">${esc(lic.short)}</span>`;
     const tip = esc(`${stamp.name}${where} · ${lic.short}`);
-    if (state.layout === "list") {
-      return `<button type="button" class="hud-thumb hud-row share-row${on}" data-id="${esc(stamp.id)}" title="${tip}" aria-pressed="${!!on}"><span class="pick-box" aria-hidden="true"></span><img data-src="${esc(src)}" alt="" decoding="async" draggable="false"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}</span><span class="hud-row-detail">${badge}</span></span></button>`;
-    }
     const bp = blueprints.get(stamp.id);
-    return `<button type="button" class="hud-thumb flip${on}" data-id="${esc(stamp.id)}" title="${tip}" aria-pressed="${!!on}"><span class="face front"><img data-src="${esc(src)}" alt="${esc(stamp.name)}" decoding="async" draggable="false"></span><span class="face back"><img class="bp" ${bp ? `src="${bp}"` : `data-bp="${esc(src)}"`} alt="" draggable="false">${badge}<span class="pick-box" aria-hidden="true"></span></span></button>`;
+    const bpImg = `<img class="bp" ${bp ? `src="${bp}"` : `data-bp="${esc(src)}"`} alt="" draggable="false">`;
+    const pickBox = `<span class="pick-box" aria-hidden="true"></span>`;
+    if (state.layout === "list") {
+      const name = `<span class="hud-row-name">${esc(stamp.name)}</span>`;
+      const front = `<span class="face front"><img data-src="${esc(src)}" alt="" decoding="async" draggable="false"><span class="hud-row-text">${name}<span class="hud-row-detail">${esc(rowDetail(stamp))}</span></span></span>`;
+      const back = `<span class="face back"><span class="bp-pic">${bpImg}${pickBox}</span><span class="hud-row-text">${name}<span class="hud-row-detail">${badge}</span></span></span>`;
+      return `<button type="button" class="hud-thumb hud-row share-row flip${on}" data-id="${esc(stamp.id)}" title="${tip}" aria-pressed="${!!on}">${front}${back}</button>`;
+    }
+    return `<button type="button" class="hud-thumb flip${on}" data-id="${esc(stamp.id)}" title="${tip}" aria-pressed="${!!on}"><span class="face front"><img data-src="${esc(src)}" alt="${esc(stamp.name)}" decoding="async" draggable="false"></span><span class="face back">${bpImg}${badge}${pickBox}</span></button>`;
   }
 
   let bpQueue: HTMLImageElement[] = [];

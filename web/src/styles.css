@@ -1063,9 +1063,30 @@ kbd {
 .lic-private { background: #7b4aa8; }
 .lic-unlicensed { background: #a83a3a; }
 
-.hud-library-grid.as-list .share-row .pick-box { flex: 0 0 auto; border-color: rgba(var(--fg-rgb), 0.5); background: transparent; }
-.hud-library-grid.as-list .share-row.picked { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.12); }
-.hud-library-grid.as-list .share-row.picked .pick-box { background: var(--gold); }
+/* Share mode in the list: each row turns over (top to bottom) to a blueprint row, pick box on the blueprint. */
+.hud-library-grid.as-list .share-row.flip { padding: 0; }
+.hud-library-grid.as-list .share-row .face {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 3px 0.4rem 3px 3px;
+}
+.hud-library-grid.as-list .share-row .front { transform: rotateX(0deg); }
+.hud-library-grid.as-list .share-row .back { transform: rotateX(180deg); color: #eaf3ff; }
+.hud-library.sharing .hud-library-grid.as-list .share-row .front { transform: rotateX(-180deg); }
+.hud-library.sharing .hud-library-grid.as-list .share-row .back { transform: rotateX(0deg); }
+.hud-library-grid.as-list .share-row .back .hud-row-detail { color: rgba(234, 243, 255, 0.75); }
+.share-row .bp-pic {
+  position: relative;
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  border-radius: 4px;
+  overflow: hidden;
+  outline: 1px solid rgba(190, 220, 255, 0.45);
+}
+.hud-library-grid.as-list .share-row .bp-pic img.bp { width: 100%; height: 100%; border-radius: 0; }
+.hud-library-grid.as-list .share-row .lic { position: static; }
 
 .cat-check {
   flex: 0 0 18px;
