@@ -94,16 +94,29 @@ def chest_sheet_for(base: str) -> str | None:
     return None
 
 
+# Some schematic exporters omit properties that were left at their defaults.
+# Supply those values before matching either vanilla or resource-pack models.
+MODEL_STATE_DEFAULTS = {
+    "barrel": {"facing": "north", "open": "false"},
+    "comparator": {"facing": "north", "mode": "compare", "powered": "false"},
+    "dropper": {"facing": "north", "triggered": "false"},
+    "hopper": {"facing": "down", "enabled": "true"},
+    "redstone_lamp": {"lit": "false"},
+    "redstone_torch": {"lit": "true"},
+    "redstone_wall_torch": {"facing": "north", "lit": "true"},
+    "redstone_wire": dict.fromkeys(("north", "east", "south", "west"), "none") | {"power": "0"},
+    "repeater": {"facing": "north", "delay": "1", "locked": "false", "powered": "false"},
+    "target": {"power": "0"},
+}
+
+
 def parse_state(state: str) -> tuple[str, dict[str, str]]:
-    if "[" not in state:
-        return state, {}
-    base, rest = state.split("[", 1)
-    props: dict[str, str] = {}
+    base, _, rest = state.partition("[")
+    props = MODEL_STATE_DEFAULTS.get(base.removeprefix("minecraft:"), {}).copy()
     for part in rest.rstrip("]").split(","):
-        if "=" not in part:
-            continue
-        key, value = part.split("=", 1)
-        props[key.strip()] = value.strip()
+        key, sep, value = part.partition("=")
+        if sep:
+            props[key.strip()] = value.strip()
     return base, props
 
 
@@ -266,8 +279,6 @@ class MinecraftAssets:
         if ns and ns != "minecraft":
             self._baked_states[state] = []
             return []
-        if name == "target":  # Vanilla models ignore this property. Packs can display it.
-            props.setdefault("power", "0")
         blockstate = self._read_json(f"blockstates/{name}.json")
         applies: list[dict] = []
         if blockstate is None:
