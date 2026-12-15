@@ -405,7 +405,9 @@ async function main(): Promise<void> {
 function refreshAppearance(): void {
   if (!loaded || !assetsReady) return;
   clearHover();
-  (loaded.display.material as THREE.MeshBasicMaterial).map = assetsReady.texture;
+  for (const material of loaded.display.material as THREE.MeshBasicMaterial[]) {
+    material.map = assetsReady.texture;
+  }
   applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
 }
 

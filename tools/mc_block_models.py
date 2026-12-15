@@ -368,6 +368,14 @@ class MinecraftAssets:
                         apply["uvlock"],
                     )
                 )
+        # Both renderers draw both sides. Vanilla rails have two coincident
+        # faces with different lighting, so keep only the upper surface.
+        if (state.partition("[")[0] in {"minecraft:rail", "minecraft:powered_rail",
+                                        "minecraft:detector_rail", "minecraft:activator_rail"}
+                and len(quads) == 2 and quads[0]["tex"] == quads[1]["tex"]
+                and sorted(quads[0]["verts"]) == sorted(quads[1]["verts"])
+                and sorted(q["shade"] for q in quads) == [FACE_SHADE["down"], FACE_SHADE["up"]]):
+            quads = [q for q in quads if q["shade"] == FACE_SHADE["up"]]
         if state.startswith("minecraft:redstone_wire"):
             color = redstone_wire_color(state)
             for quad in quads:
@@ -701,6 +709,10 @@ class MinecraftAssets:
                 nx, ny, nz = _rotate_normal_elem((nx, ny, nz), rotation)
             shade_key = _shade_from_normal((nx, ny, nz))
             shade = FACE_SHADE[shade_key]
+            # Cull against the world neighbour on the rotated side of the model.
+            cull = None if uvlock else face.get("cullface")
+            if cull in FACE_NORMALS and (rot_x or rot_y):
+                cull = _shade_from_normal(_rotate_normal(FACE_NORMALS[cull], rot_x, rot_y))
             tintindex = face.get("tintindex")
             tint = (1.0, 1.0, 1.0)
             if tintindex is not None:
@@ -712,7 +724,7 @@ class MinecraftAssets:
                     "uvs": uv_corners,
                     "shade": shade,
                     "tint": tint,
-                    "cull": None if uvlock else face.get("cullface"),
+                    "cull": cull,
                     "normal": (nx, ny, nz),
                     "face": shade_key,
                 }
