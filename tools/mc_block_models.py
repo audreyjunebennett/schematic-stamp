@@ -109,6 +109,9 @@ MODEL_STATE_DEFAULTS = {
     "target": {"power": "0"},
 }
 
+RENAMED_BLOCKS = {"chain": "iron_chain"}
+"""Blocks the game renamed: older schematics still use the old name."""
+
 
 def parse_state(state: str) -> tuple[str, dict[str, str]]:
     base, _, rest = state.partition("[")
@@ -276,6 +279,7 @@ class MinecraftAssets:
             return cached
         base, props = parse_state(state)
         ns, _, name = base.partition(":")
+        name = RENAMED_BLOCKS.get(name, name)
         if ns and ns != "minecraft":
             self._baked_states[state] = []
             return []
@@ -300,6 +304,9 @@ class MinecraftAssets:
             if len(needed) > best_n:
                 best_n = len(needed)
                 best_key = key
+        if best_key is None:
+            best_key = next((key for key in variants if all(
+                props.get(k, v) == v for k, v in _parse_variant_key(key).items())), None)
         if best_key is None:
             if "" in variants:
                 best_key = ""
