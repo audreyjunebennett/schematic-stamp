@@ -22,8 +22,8 @@ function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferG
   return geometry;
 }
 
-export async function loadMcAssets(pack = false): Promise<{ assets: McAssets; texture: THREE.Texture }> {
-  const root = pack ? "/mc-assets/pack" : "/mc-assets";
+export async function loadMcAssets(): Promise<{ assets: McAssets; texture: THREE.Texture }> {
+  const root = "/mc-assets";
   const res = await fetch(root + "/states.json");
   if (!res.ok) throw new Error("Missing " + root + "/states.json — run tools/export_web_assets.py");
   const assets = (await res.json()) as McAssets;

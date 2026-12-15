@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import time
 from array import array
 from pathlib import Path
 
@@ -22,7 +23,8 @@ import moderngl
 import numpy as np
 from PIL import Image
 
-from mc_block_models import DEFAULT_JAR, MinecraftAssets, missing_texture
+import stamp_config
+from mc_block_models import DEFAULT_JAR, MinecraftAssets, load_assets, missing_texture
 from schem_io import EMPTY_BLOCKS, library_categories, generated_dir, idx_xyz, load_schem
 
 SKY = (0.47, 0.65, 1.0, 1.0)
@@ -289,6 +291,26 @@ def iter_library_schems(library: Path, category: str | None) -> list[Path]:
     return paths
 
 
+def pack_switched_at(folder: Path) -> float:
+    """When this category's previews last changed resource pack; previews older than that are stale.
+
+    The time is kept in folder/.render-pack, so an interrupted re-render picks up where it stopped.
+    """
+    marker = folder / ".render-pack"
+    signature = stamp_config.pack_signature()
+    try:
+        saved, since = marker.read_text(encoding="utf-8").split("\n")[:2]
+        if saved == signature:
+            return float(since)
+    except (OSError, ValueError):
+        if signature == "vanilla":
+            return 0.0
+    folder.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    marker.write_text(f"{signature}\n{now}\n", encoding="utf-8")
+    return now
+
+
 def resolve_schem_arg(schem: Path, library: Path) -> tuple[Path, Path]:
     if schem.is_file() and schem.suffix.lower() == ".schem":
         return schem, schem.parent
@@ -319,15 +341,22 @@ def main() -> None:
     parser.add_argument("--only-stale", action="store_true",
                         help="With --library, skip stamps whose previews are newer than their schematic")
     args = parser.parse_args()
-    assets = MinecraftAssets(args.jar)
+    assets = load_assets(args.jar)
+    if stamp_config.resource_pack():
+        print(f"Resource pack: {stamp_config.resource_pack().name}")
     viewer = ViewRenderer(args.size)
 
     if args.library:
         paths = iter_library_schems(args.library_root, args.category)
         if args.only_stale:
+            switched: dict[Path, float] = {}
+
             def stale(path: Path) -> bool:
                 last = generated_dir(path.parent) / "preview_3.png"
-                return not last.is_file() or last.stat().st_mtime < path.stat().st_mtime
+                folder = last.parent.parent
+                if folder not in switched:
+                    switched[folder] = pack_switched_at(folder)
+                return not last.is_file() or last.stat().st_mtime < max(path.stat().st_mtime, switched[folder])
             total = len(paths)
             paths = [path for path in paths if stale(path)]
             print(f"{total - len(paths)} of {total} stamps have up-to-date previews")

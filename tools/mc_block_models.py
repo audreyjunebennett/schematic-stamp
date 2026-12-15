@@ -865,6 +865,12 @@ def _shade_from_normal(n: tuple[float, float, float]) -> str:
     return "east" if n[0] >= 0 else "west"
 
 
+def load_assets(jar: Path = DEFAULT_JAR) -> MinecraftAssets:
+    """The client jar overlaid with the configured or found resource pack, as every renderer should see it."""
+    pack = stamp_config.resource_pack()
+    return MinecraftAssets(jar, pack if pack and pack.is_file() else None)
+
+
 @lru_cache(maxsize=1)
 def default_assets() -> MinecraftAssets:
-    return MinecraftAssets(DEFAULT_JAR)
+    return load_assets()

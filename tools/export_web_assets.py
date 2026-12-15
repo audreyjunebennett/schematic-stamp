@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from pathlib import Path
 
 import stamp_config
@@ -29,7 +30,7 @@ from item_icons import (
     collect_item_ids_from_states,
     export_item_icons,
 )
-from mc_block_models import DEFAULT_JAR, MinecraftAssets
+from mc_block_models import DEFAULT_JAR, MinecraftAssets, load_assets
 from render_ingame_preview import base_name, iter_library_schems, pack_atlas
 from schem_io import CATALOGS, EMPTY_BLOCKS, load_schem
 from stamp_cache import StampCache
@@ -115,8 +116,6 @@ def export_web_assets(library: Path, out_dir: Path, jar: Path, category: str | N
         )
         print(f"Wrote {out_dir / 'atlas.png'} ({atlas.size[0]}x{atlas.size[1]})")
         print(f"Wrote {out_dir / 'states.json'} ({len(baked)} states)")
-        if resource_pack:
-            return payload  # Shared shopping list icons stay vanilla.
         item_ids = collect_item_ids_from_library(library) or collect_item_ids_from_states(
             states, set(EMPTY_BLOCKS)
         )
@@ -146,16 +145,18 @@ def main() -> None:
         item_ids = collect_item_ids_from_library(args.library)
         if not item_ids:
             raise SystemExit("No materials.json files found in the library")
-        assets = MinecraftAssets(args.jar)
+        assets = load_assets(args.jar)
         try:
             export_item_icons(assets, item_ids, args.out, ingame_dir=args.ingame_icons)
         finally:
             assets.close()
         return
     pack = stamp_config.resource_pack()
+    pack = pack if pack and pack.is_file() else None
     if pack:
-        export_web_assets(args.library, args.out / "pack", args.jar, args.category, pack)
-    export_web_assets(args.library, args.out, args.jar, args.category, pack_name=pack.stem if pack else None)
+        print(f"Resource pack: {pack.name}")
+    export_web_assets(args.library, args.out, args.jar, args.category, pack, pack_name=pack.stem if pack else None)
+    shutil.rmtree(args.out / "pack", ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -64,7 +64,7 @@ const ndc = new THREE.Vector2();
 let loaded: LoadedSchematic | null = null;
 let viewingId = "";
 let loadGen = 0;
-const vanillaAssets = loadMcAssets();
+const blockAssets = loadMcAssets();
 let assetsReady: Awaited<ReturnType<typeof loadMcAssets>> | null = null;
 let hud: ReturnType<typeof mountStampHud> | null = null;
 let slices: ReturnType<typeof mountSlicesPanel> | null = null;
@@ -271,7 +271,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
   const started = performance.now();
   setStatus(`Loading ${stamp.name}…`);
   try {
-    const initial = assetsReady ?? await vanillaAssets;
+    const initial = assetsReady ?? await blockAssets;
     if (gen !== loadGen) return;
     disposeSchematic(ctx.scene, loaded);
     loaded = null;
@@ -346,6 +346,7 @@ function mountShortcutsAndExtras(): void {
   ];
   const help = mountHotkeyHelp(bindings);
   const about = mountAbout();
+  void blockAssets.then((ready) => about.setTextures(ready.assets.packName)).catch(() => {});
 
   camera.extras.innerHTML = `
     <button type="button" data-extra="theme"></button>
@@ -396,9 +397,8 @@ async function main(): Promise<void> {
     }
   });
 
-  void vanillaAssets.then((ready) => {
+  void blockAssets.then((ready) => {
     assetsReady = ready;
-    if (ready.assets.packName) mountPackToggle(ready.assets.packName, ready);
   }).catch(console.warn);
 }
 
@@ -409,35 +409,6 @@ function refreshAppearance(): void {
     material.map = assetsReady.texture;
   }
   applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
-}
-
-function mountPackToggle(name: string, vanilla: Awaited<typeof vanillaAssets>): void {
-  let pack: typeof vanilla | null = null;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.dataset.pack = "";
-  button.title = button.ariaLabel = "Toggle " + name;
-  button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#d34b42" d="M3 15 8 6l5-3 5 6 3 8-9 4z"/><path fill="#ff9b89" d="m6 14 4-7 3-1-1 5z"/></svg>';
-  button.appendChild(document.createElement("span")).textContent = name.replace(/ +v?\d+(\.\d+)+$/, "");
-  camera.extras.parentElement?.querySelector("[data-numbers]")?.after(button);
-  async function choose(enabled: boolean): Promise<void> {
-    button.disabled = true;
-    try {
-      if (enabled) pack ??= await loadMcAssets(true);
-      assetsReady = enabled ? pack : vanilla;
-      refreshAppearance();
-      button.classList.toggle("active", enabled);
-      button.setAttribute("aria-pressed", String(enabled));
-      localStorage.setItem("stamp-pack", enabled ? "on" : "off");
-    } catch (error) {
-      setStatus("Could not switch textures. Check the exported assets.");
-      console.error(error);
-    } finally {
-      button.disabled = false;
-    }
-  }
-  button.onclick = () => void choose(assetsReady === vanilla);
-  void choose(localStorage.getItem("stamp-pack") !== "off");
 }
 
 void main();

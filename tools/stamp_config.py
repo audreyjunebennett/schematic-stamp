@@ -3,7 +3,8 @@ Machine-specific paths, read from stamp.config.json at the repo root (git-ignore
 
     {
       "minecraftJar": "C:/.../versions/26.2/26.2.jar",    # or STAMP_MC_JAR
-      "gameProfile": "C:/.../profiles/Survival with Audrey"       # or STAMP_GAME_PROFILE
+      "gameProfile": "C:/.../profiles/Survival with Audrey",      # or STAMP_GAME_PROFILE
+      "resourcePack": "Redstone Tweaks 2.5.6.zip"                 # or STAMP_RESOURCE_PACK; optional
     }
 
 Copy stamp.config.example.json to stamp.config.json and fill in your own paths. Without a configured jar the
@@ -34,8 +35,28 @@ def _setting(env: str, key: str) -> Path | None:
 
 
 def resource_pack() -> Path | None:
-    """Optional local resource pack for the browser's 3D models."""
-    return _setting("STAMP_RESOURCE_PACK", "resourcePack")
+    """The resource pack every rendered output uses, or None for vanilla.
+
+    Set by STAMP_RESOURCE_PACK or "resourcePack": a path to a ZIP, or just its file name to use the pack from the
+    game profile's resourcepacks/ folder. Unset or empty means vanilla.
+    """
+    value = os.environ.get("STAMP_RESOURCE_PACK") or load().get("resourcePack")
+    if not value:
+        return None
+    pack = Path(os.path.expandvars(os.path.expanduser(str(value))))
+    folder = profile_dir("resourcepacks")
+    if not pack.is_absolute() and len(pack.parts) == 1 and folder:
+        return folder / pack
+    return pack
+
+
+def pack_signature() -> str:
+    """Identifies the current pack, so renders made with another pack (or none) count as stale."""
+    pack = resource_pack()
+    if not pack or not pack.is_file():
+        return "vanilla"
+    stat = pack.stat()
+    return f"{pack.name}|{stat.st_size}|{int(stat.st_mtime)}"
 
 
 def _launcher_jars() -> list[Path]:

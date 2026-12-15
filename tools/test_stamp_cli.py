@@ -24,6 +24,36 @@ class StampConfigTests(unittest.TestCase):
             self.assertIsNone(stamp_config.profile_dir("mods"))
 
 
+class ResourcePackLookupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.packs = Path(self.tmp.name) / "resourcepacks"
+        self.packs.mkdir()
+        env = mock.patch.dict(os.environ, {"STAMP_GAME_PROFILE": self.tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("STAMP_RESOURCE_PACK", None)
+
+    def lookup(self, config: dict) -> Path | None:
+        with mock.patch.object(stamp_config, "load", return_value=config):
+            return stamp_config.resource_pack()
+
+    def test_file_name_is_read_from_the_profile(self) -> None:
+        pack = self.packs / "Redstone Tweaks 2.5.6.zip"
+        self.assertEqual(self.lookup({"resourcePack": "Redstone Tweaks 2.5.6.zip"}), pack)
+
+    def test_unset_or_empty_means_vanilla(self) -> None:
+        (self.packs / "Redstone Tweaks 2.5.6.zip").write_bytes(b"")
+        self.assertIsNone(self.lookup({}))
+        self.assertIsNone(self.lookup({"resourcePack": ""}))
+        with mock.patch.object(stamp_config, "load", return_value={}):
+            self.assertEqual(stamp_config.pack_signature(), "vanilla")
+
+    def test_full_path_is_used_as_given(self) -> None:
+        self.assertEqual(self.lookup({"resourcePack": "/packs/mine.zip"}), Path("/packs/mine.zip"))
+
+
 class SourceTests(unittest.TestCase):
     def test_manifest_entries_are_complete(self) -> None:
         formats = {"schem-folders", "world", "litematic", "legacy-schematic", "structure-nbt", "cubiq", "layout", "voice-pack"}

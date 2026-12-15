@@ -48,16 +48,15 @@ npm run dev                     # http://localhost:5174
 
 The left column chooses: a Stamps panel (categories, then a category's previews; search covers everything at the top level and only the open category inside one) and the Layers panel. The right column describes the open stamp: the shopping list (with a builds counter, stack counts and tick-off rows) or the settings list (non-default block states such as a repeater's delay, container contents, lectern books, setup steps), and Block info for the block under the pointer. Press `?` for keyboard shortcuts.
 
-### Optional resource pack for the 3D viewer
+### Optional resource pack
 
-Set `resourcePack` in your local `stamp.config.json` to a ZIP with `assets/minecraft/` at its root, or set
-`STAMP_RESOURCE_PACK`. For example, add `"resourcePack": "C:/Packs/Redstone Tweaks 2.5.6.zip"` alongside
-`minecraftJar`. Run `npm run stamp -- build --only web-assets` and reload the viewer.
-
-The button beside Numbers switches between vanilla and the pack without changing the camera or layers.
-The browser remembers your choice. Rebuild after changing or removing the pack. The exporter reads static
-blockstates, models and textures, falling back to the client JAR for missing files. Thumbnails and shopping
-icons stay vanilla. Special entity models, animated frames and mod-specific pack options have limited support.
+Set `resourcePack` in your local `stamp.config.json` (see `stamp.config.example.json`), or set
+`STAMP_RESOURCE_PACK`. Give a pack's file name, such as `"Redstone Tweaks 2.5.6.zip"`, to use it from your game
+profile's `resourcepacks/` folder, or a full path to any ZIP with `assets/minecraft/` at its root. Leave it out or
+empty for vanilla textures. The viewer's About panel (`I`) shows which pack it is using. The pack applies to everything that is rendered: the 3D
+view, previews, thumbnails and shopping list icons. Run `npm run stamp -- build` after adding, changing or removing
+the pack; previews made with a different pack are redone. The exporter reads static
+blockstates, models and textures, falling back to the client JAR for missing files. Special entity models, animated frames and mod-specific pack options have limited support.
 Keep generated assets local and use a pack you have permission to use.
 
 ## Mods

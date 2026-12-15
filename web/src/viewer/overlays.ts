@@ -121,11 +121,26 @@ function creditList(title: string, items: Credit[]): string {
     </section>`;
 }
 
-export function mountAbout(): Dialog {
+/** Describes the textures in use and the setting that chooses them. */
+export function texturesNote(packName: string | undefined): string {
+  const using = packName ? `the resource pack <strong>${esc(packName)}</strong>` : "vanilla textures";
+  return `Showing ${using}. To change it, set <code>resourcePack</code> in <code>stamp.config.json</code> ` +
+    `to a pack's file name in your game profile's <code>resourcepacks</code> folder (or a full path), ` +
+    `leave it empty for vanilla, then run <code>npm run stamp -- build</code>.`;
+}
+
+export function mountAbout(): Dialog & { setTextures: (packName: string | undefined) => void } {
   const body =
     `<p>A schematic stamp book: browse builds and redstone circuits in 3D, with the blocks to gather and the settings to make by hand. A personal hobby project.</p>` +
+    `<section class="dialog-section"><h3>Textures</h3><p class="dialog-note" id="about-textures">${texturesNote(undefined)}</p></section>` +
     creditList("Libraries", LIBRARIES) +
     creditList("Assets", ASSETS) +
     `<p class="dialog-note">${esc(DISCLAIMER)}</p>`;
-  return makeDialog("about", "About & credits", body);
+  const dialog = makeDialog("about", "About & credits", body);
+  return {
+    ...dialog,
+    setTextures(packName) {
+      document.getElementById("about-textures")!.innerHTML = texturesNote(packName);
+    },
+  };
 }
