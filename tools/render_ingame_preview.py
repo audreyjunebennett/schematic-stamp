@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 
 from mc_block_models import DEFAULT_JAR, MinecraftAssets, missing_texture
-from schem_io import CATALOGS, EMPTY_BLOCKS, generated_dir, idx_xyz, load_schem
+from schem_io import EMPTY_BLOCKS, library_categories, generated_dir, idx_xyz, load_schem
 
 SKY = (0.47, 0.65, 1.0, 1.0)
 
@@ -274,7 +274,7 @@ def render_schematic_ingame(
 
 
 def iter_library_schems(library: Path, category: str | None) -> list[Path]:
-    cats = [category] if category else list(CATALOGS)
+    cats = [category] if category else library_categories(library)
     paths: list[Path] = []
     for cat in cats:
         cat_dir = library / cat

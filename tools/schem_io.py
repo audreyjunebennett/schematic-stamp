@@ -4,6 +4,8 @@ Shared Sponge v2 schematic decode, display-only pad rules, and shopping lists.
 """
 from __future__ import annotations
 
+import re
+
 import functools
 import gzip
 import io
@@ -37,6 +39,18 @@ CATALOGS = (
     "fantasy_houses",
     "redstone",
 )
+
+CATEGORY_NAME = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
+
+
+def library_categories(library: Path) -> list[str]:
+    """The built-in categories in their usual order, then any other category folders in the library (made in the viewer)."""
+    extra = sorted(
+        p.name for p in library.iterdir()
+        if p.is_dir() and p.name not in CATALOGS and CATEGORY_NAME.fullmatch(p.name)
+    ) if library.is_dir() else []
+    return [*CATALOGS, *extra]
+
 
 EMPTY_BLOCKS = frozenset(
     {

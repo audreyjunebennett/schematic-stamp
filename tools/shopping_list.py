@@ -30,7 +30,7 @@ from stamp_origin import stamp_sources
 
 from schem_io import (
     generated,
-    CATALOGS,
+    library_categories,
     DEFAULT_JAR,
     display_name,
     iter_library_stamps,
@@ -377,7 +377,7 @@ def main() -> None:
 
     guides_dir = args.out
     guides_dir.mkdir(parents=True, exist_ok=True)
-    categories = list(CATALOGS) if args.all else [args.category]
+    categories = library_categories(args.library) if args.all else [args.category]
     summary: list[tuple[str, int]] = []
     records: list[dict] = []
     with StampCache("guide-records", version=2) as cache:
@@ -388,7 +388,9 @@ def main() -> None:
                 records.extend(category_records)
         print(f"stamps: {cache.summary()}")
     if summary:
-        category_names = [name for name, _count in summary]
+        stocked = {name for name, _count in summary}
+        # A category made in the viewer shows up while it is still empty, so you can import into it.
+        category_names = [name for name in categories if name in stocked or (args.library / name).is_dir()]
         write_book_html(guides_dir / "index.html")
         library_base = Path(os.path.relpath(args.library, start=guides_dir)).as_posix()
         write_catalog_js(guides_dir / "catalog.js", category_names, records, library_base)

@@ -1,3 +1,4 @@
+import { createCategory, mountImport, reopenAt } from "./importStamps";
 import { ITEM_ICON_DISPLAY, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
@@ -414,6 +415,12 @@ export function mountStampHud(
         return `<button type="button" class="hud-cat${holds ? " active" : ""}" data-tab="${esc(tab)}" title="Open ${esc(label(tab))}">${check}${thumb}<span class="hud-cat-name">${esc(label(tab))}</span><span class="hud-cat-count">${count}</span><span class="hud-cat-go" aria-hidden="true">›</span></button>`;
       })
       .join("");
+    if (!sharing && !q) {
+      nav.insertAdjacentHTML(
+        "beforeend",
+        `<button type="button" class="hud-cat hud-cat-new" title="Make an empty category to import into"><span class="hud-cat-thumb hud-cat-thumb-empty">+</span><span class="hud-cat-name">New category</span></button>`,
+      );
+    }
   }
 
   // The grid only holds the rows near the viewport (see virtualGrid.ts); the
@@ -426,7 +433,7 @@ export function mountStampHud(
 
   function tileHtml(start: number, end: number): string {
     if (!gridStamps.length) {
-      const why = state.search.trim() ? `No stamps match “${esc(state.search.trim())}”` : "No stamps here yet";
+      const why = state.search.trim() ? `No stamps match “${esc(state.search.trim())}”` : "No stamps here yet. Use Import to add some.";
       return `<p class="hud-empty">${why}</p>`;
     }
     let html = "";
@@ -953,7 +960,40 @@ export function mountStampHud(
     if (btn) setLayout(btn.dataset.layout as LibraryLayout);
   });
   applyLayout();
+  /** Swap the New category row for a name box; Enter makes the category and opens it. */
+  function startNewCategory(row: HTMLElement): void {
+    const form = document.createElement("form");
+    form.className = "hud-cat hud-cat-form";
+    form.innerHTML = `<input type="text" maxlength="40" placeholder="Category name" aria-label="New category name" required><button type="submit">Create</button><span class="hud-cat-error" role="status"></span>`;
+    row.replaceWith(form);
+    const input = form.querySelector("input")!;
+    const error = form.querySelector<HTMLElement>(".hud-cat-error")!;
+    input.focus();
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        render();
+      }
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      form.classList.add("busy");
+      error.textContent = "";
+      try {
+        reopenAt(STORE, await createCategory(input.value));
+      } catch (problem) {
+        error.textContent = problem instanceof Error ? problem.message : String(problem);
+        form.classList.remove("busy");
+      }
+    });
+  }
+
   root.querySelector("#hud-categories")!.addEventListener("click", (event) => {
+    const add = (event.target as HTMLElement).closest<HTMLElement>(".hud-cat-new");
+    if (add) {
+      startNewCategory(add);
+      return;
+    }
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>(".hud-cat[data-tab]");
     if (!btn) return;
     if (sharing && (event.target as HTMLElement).closest("[data-cat-check]")) {
@@ -1033,6 +1073,14 @@ export function mountStampHud(
     }
   });
   const search = root.querySelector("#hud-search") as HTMLInputElement;
+  mountImport({
+    search,
+    store: STORE,
+    known: new Set(catalog.stamps.map((s) => s.id)),
+    categories: catalog.categories,
+    label,
+    currentCategory: () => (state.tab === "favorites" ? "" : state.tab),
+  });
   search.value = state.search || "";
   search.addEventListener("input", (event) => {
     state.search = (event.target as HTMLInputElement).value;

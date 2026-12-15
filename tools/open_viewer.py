@@ -1,0 +1,142 @@
+"""Open the built stamp book (web/dist) locally, with imports and live catalog updates.
+
+    python tools/open_viewer.py [--headless]
+
+Serves only web/dist, plus the same import routes as the dev viewer (web/import.server.ts):
+GET /import/info?category=NAME, POST /import/NAME, POST /import/category, and GET /events, which tells open
+pages when the catalog changes. The inbox watcher (tools/watch_stamps.py) runs alongside.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import webbrowser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+ROOT = REPO / "web" / "dist"
+HOST = ("127.0.0.1", 5187)
+URL = "http://%s:%d/" % HOST
+MAX_UPLOAD = 129 * 1024**2
+
+IMPORT_LOCK = threading.Lock()
+CATALOG = threading.Condition()
+catalog_version = 0
+
+
+def catalog_changed() -> None:
+    """Wake every page listening on /events."""
+    global catalog_version
+    with CATALOG:
+        catalog_version += 1
+        CATALOG.notify_all()
+
+
+def run_tool(args: list[str], data: bytes = b"") -> tuple[int, bytes]:
+    """Run add_stamps.py; returns the HTTP status and the JSON it printed last."""
+    proc = subprocess.run([sys.executable, str(REPO / "tools/add_stamps.py"), *args],
+                          input=data, cwd=REPO, capture_output=True, env={**os.environ, "PYTHONUTF8": "1"})
+    lines = [line for line in proc.stdout.decode("utf8", "replace").splitlines() if line.startswith("{")]
+    if not lines:
+        (REPO / "build").mkdir(exist_ok=True)
+        (REPO / "build/import-error.log").write_bytes(proc.stdout + proc.stderr)
+        return 500, json.dumps({"error": "Import failed. See build/import-error.log."}).encode()
+    return (400 if proc.returncode else 200), lines[-1].encode()
+
+
+class Viewer(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def do_GET(self):
+        if self.path == "/events":
+            return self.events()
+        if self.path.startswith("/import/info"):
+            return self.info()
+        return super().do_GET()
+
+    def info(self):
+        """The inbox folder for a category, made if needed."""
+        from urllib.parse import parse_qs, urlparse
+        from add_stamps import categories
+        from watch_stamps import inbox
+        category = parse_qs(urlparse(self.path).query).get("category", [""])[0]
+        folder = inbox()
+        here = folder / category if category in categories() else folder
+        here.mkdir(parents=True, exist_ok=True)
+        self.reply(200, json.dumps({"inbox": str(folder), "folder": str(here), "watching": True}).encode())
+
+    def reply(self, status: int, body: bytes):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def events(self):
+        """Server-sent events: one 'catalog' message each time an import finishes."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        seen = catalog_version
+        try:
+            while True:
+                with CATALOG:
+                    CATALOG.wait_for(lambda: catalog_version != seen, timeout=30)
+                    changed, seen = catalog_version != seen, catalog_version
+                self.wfile.write(b"event: catalog\ndata: {}\n\n" if changed else b": keep-alive\n\n")
+                self.wfile.flush()
+        except OSError:
+            pass
+
+    def do_POST(self):
+        origin = URL.rstrip("/")
+        if (self.headers.get("Origin") != origin or self.headers.get("Host") != "%s:%d" % self.server.server_address
+                or self.headers.get("X-Stamp-Import") != "1"):
+            return self.send_error(403)
+        category = self.path.removeprefix("/import/")
+        if not self.path.startswith("/import/") or "/" in category:
+            return self.send_error(404)
+        size = int(self.headers.get("Content-Length", 0))
+        if not 0 < size <= MAX_UPLOAD:
+            return self.send_error(413)
+        if not IMPORT_LOCK.acquire(False):
+            return self.send_error(409, "Another import is running.")
+        try:
+            body = self.rfile.read(size)
+            if category == "category":
+                title = str(json.loads(body or b"{}").get("title", ""))
+                status, result = run_tool(["--new-category", title])
+            else:
+                status, result = run_tool(["--batch", category], body)
+        except ValueError:
+            status, result = 400, json.dumps({"error": "Bad request"}).encode()
+        finally:
+            IMPORT_LOCK.release()
+        if status == 200:
+            catalog_changed()
+        self.reply(status, result)
+
+    def log_message(self, *args):
+        pass
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+
+if __name__ == "__main__":
+    from watch_stamps import main as watch_folder
+    if not (ROOT / "catalog.json").is_file():
+        raise SystemExit("Build the viewer first: npm run build --prefix web")
+    server = ThreadingHTTPServer(HOST, Viewer)
+    server.daemon_threads = True
+    if "--headless" not in sys.argv:
+        webbrowser.open(URL)
+    threading.Thread(target=watch_folder, kwargs={"on_import": catalog_changed}, daemon=True).start()
+    print(f"Schematic Stamp at {URL}", flush=True)
+    server.serve_forever()

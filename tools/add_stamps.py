@@ -1,0 +1,230 @@
+"""Add schematic files or ZIPs to the local library, then rebuild only what they touch.
+
+    python tools/add_stamps.py [--category NAME] FILE ...     add files (no files: open a file picker)
+    python tools/add_stamps.py --batch NAME < upload.zip      add a browser upload; the last line printed is JSON
+    python tools/add_stamps.py --new-category "Market stalls"  make an empty category; prints JSON
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+from extract_library import write_stamp_files
+from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
+from schem_io import load_schem
+from stamp_lock import exclusive
+
+ROOT = Path(__file__).resolve().parents[1]
+LIB = ROOT / "library"
+BUILT = ROOT / "build" / "library"
+DIST = ROOT / "web" / "dist"
+FORMATS = {".schem", ".litematic"}
+MAX_BATCH_FILES = 100
+MAX_BATCH_BYTES = 128 * 1024**2
+MAX_ZIP_BYTES = 256 * 1024**2
+
+
+def categories() -> list[str]:
+    """The library's category folders."""
+    return sorted(p.name for p in LIB.iterdir() if p.is_dir()) if LIB.is_dir() else []
+
+
+def check_category(category: str) -> str:
+    """A category name that is safe as a folder name and already in the library."""
+    if not re.fullmatch(r"[a-z0-9_]+", category) or category not in categories():
+        raise ValueError(f"Unknown category: {category}")
+    return category
+
+
+def new_category(title: str) -> str:
+    """Make an empty category from a title such as "Market stalls"; returns its folder name (market_stalls).
+
+    The catalog gets the category straight away, so the viewer can show it before anything is imported.
+    """
+    name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info"):
+        raise ValueError("Use letters and numbers for the category name.")
+    if name in categories():
+        raise ValueError(f"There is already a category called {title.strip()}.")
+    (LIB / name).mkdir(parents=True)
+    for catalog in (ROOT / "web/public/catalog.json", DIST / "catalog.json"):
+        if not catalog.is_file():
+            continue
+        data = json.loads(catalog.read_text(encoding="utf8"))
+        if name not in data["categories"]:
+            data["categories"].append(name)
+            tmp = catalog.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
+            tmp.replace(catalog)
+    return name
+
+
+def files(path: Path):
+    """The schematics in a file: itself, or each one inside a ZIP."""
+    if path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(path) as z:
+            if sum(i.file_size for i in z.infolist()) > MAX_ZIP_BYTES:
+                raise ValueError("ZIP exceeds 256 MiB expanded")
+            for entry in z.infolist():
+                name = Path(entry.filename).name
+                if Path(name).suffix.lower() in FORMATS and not name.startswith("._"):
+                    yield Path(name), z.read(entry)
+    elif path.suffix.lower() in FORMATS:
+        yield path, path.read_bytes()
+
+
+def add(name: Path, data: bytes, prefix: str, temp: Path, category: str) -> tuple[Path, bool]:
+    """Write one schematic as a stamp named after its content hash; False when it is already in the library."""
+    key = "local-" + hashlib.sha256(data).hexdigest()[:24]
+    for existing in LIB.glob("*/" + key):
+        if (existing / "stamp.json").is_file():
+            return existing, False
+    dest = LIB / category / key
+    src = temp / ("input" + name.suffix.lower())
+    src.write_bytes(data)
+    title = prefix + name.stem
+    if src.suffix == ".litematic":
+        root, meta = convert(src)
+        save_stamp(root, dest, key, category, DEFAULT_JAR, name=title, author=str(meta.get("Author", "")))
+    else:
+        load_schem(src)
+        dest.mkdir(parents=True)
+        shutil.copyfile(src, dest / "schematic.schem")
+        write_stamp_files(dest, key, category, DEFAULT_JAR, name=title)
+    return dest, True
+
+
+def build(category: str, added: list[Path]) -> None:
+    """Previews and thumbnails for one category (only stale ones), then the catalog and web assets."""
+    subprocess.run([sys.executable, str(ROOT / "tools/stamp.py"), "build", "--category", category],
+                   cwd=ROOT, check=True, env={**os.environ, "PYTHONUTF8": "1"})
+    if not (DIST / "catalog.json").is_file():
+        return
+    # A built viewer serves web/dist: give it the new stamps and the new catalog, nothing else.
+    for stamp in added:
+        rel = stamp.relative_to(LIB)
+        for base in (LIB, BUILT):
+            if (base / rel).is_dir():
+                shutil.copytree(base / rel, DIST / "library" / rel, dirs_exist_ok=True)
+    public = ROOT / "web/public"
+    shutil.copytree(public / "mc-assets", DIST / "mc-assets", dirs_exist_ok=True)
+    tmp_catalog = DIST / "catalog.tmp"
+    shutil.copyfile(public / "catalog.json", tmp_catalog)
+    tmp_catalog.replace(DIST / "catalog.json")
+
+
+def import_paths(paths: list[str], category: str) -> dict:
+    """Add every schematic in these files to one category and rebuild; returns what happened."""
+    category = check_category(category)
+    prefix = os.environ.get("STAMP_IMPORT_PREFIX", "")
+    selected: Path | None = None
+    added: list[Path] = []
+    found = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for path in map(Path, paths):
+            for name, data in files(path):
+                found += 1
+                dest, new = add(name, data, prefix, Path(tmp), category)
+                if new:
+                    added.append(dest)
+                if selected is None or (new and len(added) == 1):
+                    selected = dest
+    if not found or selected is None:
+        raise ValueError("No .litematic or Sponge v2 .schem files found.")
+    print(f"Added {len(added)}, already present {found - len(added)}.", flush=True)
+    if added:
+        print("Building the new stamps...", flush=True)
+        build(category, added)
+    return dict(added=len(added), skipped=found - len(added), category=selected.parent.name, id=selected.name)
+
+
+def import_batch(data: bytes, category: str) -> dict:
+    """Add a browser upload: a stored ZIP whose entries are '<n>/<file name>'. User paths are never extracted."""
+    with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(io.BytesIO(data)) as batch:
+        entries = batch.infolist()
+        if len(entries) > MAX_BATCH_FILES or sum(i.file_size for i in entries) > MAX_BATCH_BYTES:
+            raise ValueError("Select at most 100 files and 128 MiB per batch.")
+        paths = []
+        for index, entry in enumerate(entries):
+            name = Path(entry.filename).name
+            path = Path(folder) / str(index) / name
+            if ":" in name or getattr(os.path, "isreserved", lambda _: False)(name) \
+                    or path.suffix.lower() not in {".zip", *FORMATS}:
+                raise ValueError("Choose .litematic, Sponge v2 .schem or ZIP files.")
+            path.parent.mkdir()
+            path.write_bytes(batch.read(entry))
+            paths.append(str(path))
+        if not paths:
+            raise ValueError("No files selected.")
+        return import_paths(paths, category)
+
+
+def pick_files() -> list[str]:
+    import tkinter as tk
+    from tkinter import filedialog
+    window = tk.Tk()
+    window.withdraw()
+    paths = filedialog.askopenfilenames(title="Add to Schematic Stamp", filetypes=[
+        ("Litematica, Sponge v2 or ZIP", "*.litematic *.schem *.zip")])
+    window.destroy()
+    return list(paths)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("files", nargs="*")
+    parser.add_argument("--category", default=os.environ.get("STAMP_CATEGORY", "others"))
+    parser.add_argument("--batch", metavar="CATEGORY", help="read a browser upload from stdin")
+    parser.add_argument("--new-category", metavar="TITLE", help="make an empty category")
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    if args.new_category:
+        try:
+            with exclusive(ROOT / "build/import.lock"):
+                print(json.dumps({"category": new_category(args.new_category)}), flush=True)
+            return 0
+        except (ValueError, OSError) as error:
+            print(json.dumps({"error": str(error)}), flush=True)
+            return 1
+    if args.batch:
+        data = sys.stdin.buffer.read()
+        try:
+            with exclusive(ROOT / "build/import.lock"):
+                result = import_batch(data, args.batch)
+        except (ValueError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+            print(json.dumps({"error": str(error)}), flush=True)
+            return 1
+        print(json.dumps(result), flush=True)
+        return 0
+    paths = args.files or pick_files()
+    if not paths:
+        return 0
+    with exclusive(ROOT / "build/import.lock"):
+        result = import_paths(paths, args.category)
+    if result_file := os.environ.get("STAMP_RESULT"):
+        Path(result_file).write_text(json.dumps(result), encoding="utf8")
+    print("Ready. Search the viewer by file name.")
+    return 0
+
+
+if __name__ == "__main__":
+    picker = len(sys.argv) == 1
+    try:
+        code = main()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        code = 1
+    if picker:
+        input("Press Enter to close.")
+    raise SystemExit(code)
