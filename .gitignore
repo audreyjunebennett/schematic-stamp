@@ -42,8 +42,7 @@ replay_*.log
 # schematic-stamp local-only assets
 
 .venv/
-library/**/*.schem
-library/**/*.png
+library/
 node_modules/
 web/node_modules/
 web/dist/

@@ -3,6 +3,8 @@ import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
 import type { SettingsRow, StampBlockNote } from "../schem/blockSettings";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
+import { setupDragToToggle } from "../viewer/dragToToggle";
+import { blueprintFrom, buildPack, download, licenceMix, licenceOf, type SourceInfo } from "./sharePack";
 
 /** How strictly a block must match: absent means exactly this block. */
 export type MaterialRole = "power" | "any";
@@ -52,6 +54,8 @@ export type Stamp = {
   blocks?: number;
   main?: string[];
   summary?: string;
+  /** Key into Catalog.sources: where the stamp came from (Share mode only shows it). */
+  src?: string;
 };
 
 type StampJson = {
@@ -76,17 +80,19 @@ export function stampInfo(data: StampJson): Pick<Stamp, "setup" | "blockNotes" |
 export type Catalog = {
   categories: string[];
   stamps: Stamp[];
+  sources?: Record<string, SourceInfo>;
 };
 
 /** Slim index entry as written to catalog.json. */
-export type CatalogEntry = Pick<Stamp, "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary">;
+export type CatalogEntry = Pick<Stamp, "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src">;
 
 export const PREVIEW_COUNT = 4;
 
 /** Rebuild library URLs from category + id; materials are fetched on select. */
-export function hydrateCatalog(raw: { categories: string[]; stamps: CatalogEntry[] }): Catalog {
+export function hydrateCatalog(raw: { categories: string[]; stamps: CatalogEntry[]; sources?: Record<string, SourceInfo> }): Catalog {
   return {
     categories: raw.categories,
+    sources: raw.sources,
     stamps: raw.stamps.map((entry) => {
       const base = `/library/${encodeURIComponent(entry.category)}/${encodeURIComponent(entry.id)}`;
       return {
@@ -404,7 +410,8 @@ export function mountStampHud(
           ? `<img class="hud-cat-thumb" src="${esc(first.thumb)}" alt="" loading="lazy" decoding="async">`
           : `<span class="hud-cat-thumb hud-cat-thumb-empty">${tab === "favorites" ? "★" : ""}</span>`;
         const holds = selectedStamp() && (tab === "favorites" ? state.favorites.includes(state.selectedId) : selectedStamp()!.category === tab);
-        return `<button type="button" class="hud-cat${holds ? " active" : ""}" data-tab="${esc(tab)}" title="Open ${esc(label(tab))}">${thumb}<span class="hud-cat-name">${esc(label(tab))}</span><span class="hud-cat-count">${count}</span><span class="hud-cat-go" aria-hidden="true">›</span></button>`;
+        const check = sharing ? categoryCheckHtml(tab) : "";
+        return `<button type="button" class="hud-cat${holds ? " active" : ""}" data-tab="${esc(tab)}" title="Open ${esc(label(tab))}">${check}${thumb}<span class="hud-cat-name">${esc(label(tab))}</span><span class="hud-cat-count">${count}</span><span class="hud-cat-go" aria-hidden="true">›</span></button>`;
       })
       .join("");
   }
@@ -428,6 +435,10 @@ export function mountStampHud(
       const src = stamp.thumb || (stamp.previews && stamp.previews[0]) || "";
       const selected = stamp.id === state.selectedId ? " selected" : "";
       const where = state.tab === stamp.category ? "" : ` · ${label(stamp.category)}`;
+      if (sharing) {
+        html += shareTileHtml(stamp, src, where);
+        continue;
+      }
       if (state.layout === "list") {
         const detail = rowDetail(stamp);
         const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
@@ -463,7 +474,10 @@ export function mountStampHud(
     if (!vgrid) {
       const grid = root.querySelector("#hud-library-grid") as HTMLElement;
       const scroller = root.querySelector(".hud-library-scroll") as HTMLElement;
-      vgrid = createVirtualGrid(scroller, grid, libraryColumns, tileHtml, () => thumbLoader.watch(grid), 3,
+      vgrid = createVirtualGrid(scroller, grid, libraryColumns, tileHtml, () => {
+        thumbLoader.watch(grid);
+        if (sharing) paintBlueprints(grid);
+      }, 3,
         () => (state.layout === "list" ? LIST_ROW_HEIGHT : null));
     }
     return vgrid;
@@ -502,8 +516,18 @@ export function mountStampHud(
     grid.addEventListener("click", (event) => {
       const btn = (event.target as HTMLElement).closest<HTMLButtonElement>(".hud-thumb[data-id]");
       if (!btn) return;
+      if (sharing) {
+        setPicked(btn.dataset.id!, !picked.has(btn.dataset.id!));
+        return;
+      }
       const stamp = catalog.stamps.find((item) => item.id === btn.dataset.id);
       if (stamp) pickStamp(stamp);
+    });
+    setupDragToToggle(grid, {
+      itemSelector: ".hud-thumb[data-id]",
+      getKey: (el) => (sharing ? el.dataset.id ?? null : null),
+      getValue: (id) => picked.has(id),
+      setValue: (id, value) => setPicked(id, value),
     });
   }
 
@@ -701,9 +725,163 @@ export function mountStampHud(
     }
   }
 
+  /** Share mode: cards flip to blueprints that show each stamp's licence, and clicks pick instead of open. */
+  let sharing = false;
+  let packing = false;
+  const picked = new Set<string>();
+  const blueprints = new Map<string, string>();
+  const libraryPanel = () => root.querySelector(".hud-library") as HTMLElement;
+
+  const byCategory = new Map<string, Stamp[]>();
+  function stampsIn(tab: string): Stamp[] {
+    if (tab === "favorites") return filterStamps(catalog.stamps, tab, "", state.favorites);
+    if (!byCategory.size) {
+      for (const stamp of catalog.stamps) {
+        if (!byCategory.has(stamp.category)) byCategory.set(stamp.category, []);
+        byCategory.get(stamp.category)!.push(stamp);
+      }
+    }
+    return byCategory.get(tab) ?? [];
+  }
+
+  function categoryCheckHtml(tab: string): string {
+    const ids = stampsIn(tab).map((stamp) => stamp.id);
+    const count = ids.filter((id) => picked.has(id)).length;
+    const mark = count && count === ids.length ? "all" : count ? "some" : "none";
+    const text = count ? `${count} of ${ids.length} picked` : `Pick all ${ids.length}`;
+    return `<span class="cat-check ${mark}" data-cat-check role="checkbox" aria-checked="${mark === "all" ? "true" : mark === "some" ? "mixed" : "false"}" title="${esc(text)}"></span>`;
+  }
+
+  function shareTileHtml(stamp: Stamp, src: string, where: string): string {
+    const lic = licenceOf(stamp.src, catalog.sources);
+    const on = picked.has(stamp.id) ? " picked" : "";
+    const badge = `<span class="lic lic-${lic.kind}" title="${esc(lic.title)}">${esc(lic.short)}</span>`;
+    const tip = esc(`${stamp.name}${where} · ${lic.short}`);
+    if (state.layout === "list") {
+      return `<button type="button" class="hud-thumb hud-row share-row${on}" data-id="${esc(stamp.id)}" title="${tip}" aria-pressed="${!!on}"><span class="pick-box" aria-hidden="true"></span><img data-src="${esc(src)}" alt="" decoding="async" draggable="false"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}</span><span class="hud-row-detail">${badge}</span></span></button>`;
+    }
+    const bp = blueprints.get(stamp.id);
+    return `<button type="button" class="hud-thumb flip${on}" data-id="${esc(stamp.id)}" title="${tip}" aria-pressed="${!!on}"><span class="face front"><img data-src="${esc(src)}" alt="${esc(stamp.name)}" decoding="async" draggable="false"></span><span class="face back"><img class="bp" ${bp ? `src="${bp}"` : `data-bp="${esc(src)}"`} alt="" draggable="false">${badge}<span class="pick-box" aria-hidden="true"></span></span></button>`;
+  }
+
+  let bpQueue: HTMLImageElement[] = [];
+  let bpActive = 0;
+  function paintBlueprints(grid: HTMLElement): void {
+    bpQueue = [...grid.querySelectorAll<HTMLImageElement>("img.bp[data-bp]")];
+    const next = () => {
+      const img = bpQueue.shift();
+      if (!img) return;
+      const tile = img.closest<HTMLElement>("[data-id]");
+      const id = tile?.dataset.id ?? "";
+      const url = img.dataset.bp!;
+      delete img.dataset.bp;
+      bpActive++;
+      const source = new Image();
+      source.decoding = "async";
+      source.onload = () => {
+        const done = blueprints.get(id) ?? blueprintFrom(source);
+        blueprints.set(id, done);
+        img.src = done;
+        bpActive--;
+        next();
+      };
+      source.onerror = () => {
+        bpActive--;
+        next();
+      };
+      source.src = url;
+    };
+    while (bpActive < 4 && bpQueue.length) next();
+  }
+
+  function setPicked(id: string, value: boolean, refresh = true): void {
+    if (value) picked.add(id);
+    else picked.delete(id);
+    if (!refresh) return;
+    const tile = root.querySelector<HTMLElement>(`#hud-library-grid .hud-thumb[data-id="${CSS.escape(id)}"]`);
+    tile?.classList.toggle("picked", value);
+    tile?.setAttribute("aria-pressed", String(value));
+    renderShareBar();
+  }
+
+  /** After many picks at once: redraw the visible tiles, the category checks and the bar. */
+  function afterPicking(): void {
+    renderNav();
+    libraryGrid().refresh();
+    renderShareBar();
+  }
+
+  function renderShareBar(): void {
+    const bar = root.querySelector("#hud-share-bar") as HTMLElement;
+    bar.hidden = !sharing;
+    if (!sharing) return;
+    const chosen = catalog.stamps.filter((stamp) => picked.has(stamp.id));
+    (root.querySelector("#hud-share-count") as HTMLElement).textContent = packing
+      ? (root.querySelector("#hud-share-count") as HTMLElement).textContent
+      : chosen.length ? `${chosen.length} picked` : "Click or drag over stamps to pick them";
+    const mix = licenceMix(chosen.map((stamp) => stamp.src), catalog.sources);
+    (root.querySelector("#hud-share-mix") as HTMLElement).innerHTML = [...mix]
+      .map(([name, count]) => `<span>${count} ${esc(name)}</span>`)
+      .join("");
+    const here = showingCategories() ? [] : gridStamps;
+    const all = root.querySelector("#hud-share-all") as HTMLButtonElement;
+    const allPicked = here.length > 0 && here.every((stamp) => picked.has(stamp.id));
+    all.hidden = !here.length;
+    all.textContent = allPicked ? `Unpick these ${here.length}` : `Pick all ${here.length} here`;
+    (root.querySelector("#hud-share-go") as HTMLButtonElement).disabled = !chosen.length || packing;
+    if (!state.tab) renderNav();
+  }
+
+  function setSharing(on: boolean): void {
+    if (on === sharing) return;
+    const toggle = root.querySelector("#hud-share-toggle") as HTMLButtonElement;
+    toggle.setAttribute("aria-pressed", String(on));
+    if (on) {
+      sharing = true;
+      libraryGrid().refresh();
+      renderNav();
+      renderShareBar();
+      // Next frame, so the freshly drawn cards turn over instead of appearing flipped.
+      requestAnimationFrame(() => requestAnimationFrame(() => libraryPanel().classList.add("sharing")));
+      return;
+    }
+    picked.clear();
+    libraryPanel().classList.remove("sharing");
+    renderShareBar();
+    setTimeout(() => {
+      if (libraryPanel().classList.contains("sharing")) return;
+      sharing = false;
+      libraryGrid().refresh();
+      renderNav();
+      renderShareBar();
+    }, 450);
+  }
+
+  async function sharePack(): Promise<void> {
+    const chosen = catalog.stamps.filter((stamp) => picked.has(stamp.id));
+    if (!chosen.length || packing) return;
+    packing = true;
+    const count = root.querySelector("#hud-share-count") as HTMLElement;
+    renderShareBar();
+    try {
+      const blob = await buildPack(chosen, catalog.sources, (done, total) => {
+        count.textContent = `Packing ${done} of ${total}…`;
+      });
+      download(blob, `stamp-pack-${new Date().toISOString().slice(0, 10)}-${chosen.length}.zip`);
+      packing = false;
+      setSharing(false);
+    } catch (error) {
+      console.error(error);
+      count.textContent = "Could not build the pack";
+      packing = false;
+      renderShareBar();
+    }
+  }
+
   function render(): void {
     renderNav();
     renderLibrary();
+    if (sharing) renderShareBar();
     renderMaterials();
     save();
   }
@@ -720,12 +898,24 @@ export function mountStampHud(
             <button type="button" data-layout="grid" title="Pictures (B switches)" aria-label="Show as pictures">▦</button>
             <button type="button" data-layout="list" title="List with names (B switches)" aria-label="Show as a list">☰</button>
           </span>
+          <button type="button" class="hud-share-toggle" id="hud-share-toggle" title="Share: pick stamps to download as a pack" aria-pressed="false">Share</button>
         </div>
         <input id="hud-search" type="search" placeholder="Search all stamps" autocomplete="off">
       </div>
       <div class="hud-library-scroll">
         <nav id="hud-categories" class="hud-cat-list" aria-label="Categories"></nav>
         <div id="hud-library-grid" class="hud-library-grid"></div>
+      </div>
+      <div class="hud-share-bar" id="hud-share-bar" hidden>
+        <div class="hud-share-line">
+          <span class="hud-share-count" id="hud-share-count"></span>
+          <button type="button" class="link" id="hud-share-all"></button>
+        </div>
+        <div class="hud-share-mix" id="hud-share-mix"></div>
+        <div class="hud-share-actions">
+          <button type="button" id="hud-share-clear" title="Clear the picks and leave Share (Esc)">Clear</button>
+          <button type="button" class="primary" id="hud-share-go">Share</button>
+        </div>
       </div>
     </aside>
     </div>
@@ -765,7 +955,15 @@ export function mountStampHud(
   applyLayout();
   root.querySelector("#hud-categories")!.addEventListener("click", (event) => {
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>(".hud-cat[data-tab]");
-    if (btn) openCategory(btn.dataset.tab!);
+    if (!btn) return;
+    if (sharing && (event.target as HTMLElement).closest("[data-cat-check]")) {
+      const ids = stampsIn(btn.dataset.tab!).map((stamp) => stamp.id);
+      const all = ids.length > 0 && ids.every((id) => picked.has(id));
+      for (const id of ids) setPicked(id, !all, false);
+      afterPicking();
+      return;
+    }
+    openCategory(btn.dataset.tab!);
   });
   fold(".hud-materials", ".hud-materials-head", "materials", "materials");
   fold(".hud-info", ".hud-info-head", "block-info", "block info");
@@ -819,6 +1017,21 @@ export function mountStampHud(
   }
 
   bindLibraryClicks();
+  root.querySelector("#hud-share-toggle")!.addEventListener("click", () => setSharing(!sharing));
+  root.querySelector("#hud-share-clear")!.addEventListener("click", () => setSharing(false));
+  root.querySelector("#hud-share-go")!.addEventListener("click", () => void sharePack());
+  root.querySelector("#hud-share-all")!.addEventListener("click", () => {
+    const here = gridStamps;
+    const all = here.every((stamp) => picked.has(stamp.id));
+    for (const stamp of here) setPicked(stamp.id, !all, false);
+    afterPicking();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (sharing && event.key === "Escape" && !packing) {
+      event.preventDefault();
+      setSharing(false);
+    }
+  });
   const search = root.querySelector("#hud-search") as HTMLInputElement;
   search.value = state.search || "";
   search.addEventListener("input", (event) => {
@@ -827,7 +1040,7 @@ export function mountStampHud(
   });
 
   document.addEventListener("keydown", (event) => {
-    if (!ARROW_KEYS.has(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (sharing || !ARROW_KEYS.has(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
       return;

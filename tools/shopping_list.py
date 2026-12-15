@@ -26,6 +26,7 @@ import shutil
 from pathlib import Path
 
 from stamp_cache import StampCache
+from stamp_origin import stamp_sources
 
 from schem_io import (
     generated,
@@ -275,10 +276,25 @@ def write_catalog_js(
         )
 
 
-def write_catalog_json(out_path: Path, categories: list[str], stamps: list[dict]) -> None:
-    """Viewer index; the viewer fetches /library/<category>/<id>/materials.json on select."""
+def write_catalog_json(
+    out_path: Path,
+    categories: list[str],
+    stamps: list[dict],
+    sources: dict[str, dict] | None = None,
+    stamp_source: dict[str, str] | None = None,
+) -> None:
+    """Viewer index; the viewer fetches /library/<category>/<id>/materials.json on select.
+    With sources, each stamp carries "src" (a key of the top-level "sources") for Share mode."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"categories": categories, "stamps": [slim_record(r, details=True) for r in stamps]}
+    rows = []
+    for record in stamps:
+        row = slim_record(record, details=True)
+        if stamp_source and record["id"] in stamp_source:
+            row["src"] = stamp_source[record["id"]]
+        rows.append(row)
+    payload: dict = {"categories": categories, "stamps": rows}
+    if sources:
+        payload["sources"] = sources
     out_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
@@ -377,7 +393,8 @@ def main() -> None:
         library_base = Path(os.path.relpath(args.library, start=guides_dir)).as_posix()
         write_catalog_js(guides_dir / "catalog.js", category_names, records, library_base)
         write_lists_html(guides_dir / "lists.html", summary)
-        write_catalog_json(WEB_CATALOG, category_names, records)
+        sources, stamp_source = stamp_sources(args.library, records)
+        write_catalog_json(WEB_CATALOG, category_names, records, sources, stamp_source)
     print(f"Done: {len(records)} stamps. Open {guides_dir / 'index.html'}")
 
 
