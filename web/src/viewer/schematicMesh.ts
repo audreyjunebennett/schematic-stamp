@@ -15,6 +15,10 @@ function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferG
   geometry.setAttribute("uv", new THREE.BufferAttribute(mesh.uvs, 2));
   geometry.setAttribute("color", new THREE.BufferAttribute(mesh.colors, 3));
   geometry.translate(-origin.center[0], -origin.min[1], -origin.center[2]);
+  const total = mesh.positions.length / 3;
+  const opaque = mesh.opaqueVertices ?? total;
+  if (opaque) geometry.addGroup(0, opaque, 0);
+  if (total > opaque) geometry.addGroup(opaque, total - opaque, 1);
   return geometry;
 }
 
@@ -67,11 +71,17 @@ export async function loadSchematicMesh(
   const material = new THREE.MeshBasicMaterial({
     map: texture,
     vertexColors: true,
-    transparent: true,
     alphaTest: 0.08,
     side: THREE.DoubleSide,
   });
-  const display = new THREE.Mesh(geometryFromArrays(mesh, mesh), material);
+  const display = new THREE.Mesh(geometryFromArrays(mesh, mesh), [material, new THREE.MeshBasicMaterial({
+    map: texture,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    alphaTest: 0.08,
+    side: THREE.DoubleSide,
+  })]);
   display.castShadow = true;
   const group = new THREE.Group();
   group.name = "schematic";

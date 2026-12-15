@@ -19,6 +19,7 @@ export type McAssets = {
 };
 
 export type MeshArrays = {
+  opaqueVertices?: number;
   positions: Float32Array;
   uvs: Float32Array;
   colors: Float32Array;
@@ -143,9 +144,8 @@ export function buildSchematicMesh(
   hidden?: VoxelHidden,
 ): MeshArrays {
   const empty = new Set(assets.empty);
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const colors: number[] = [];
+  const opaque = { positions: [] as number[], uvs: [] as number[], colors: [] as number[] };
+  const glass = { positions: [] as number[], uvs: [] as number[], colors: [] as number[] };
   const stateAt = (x: number, y: number, z: number): string =>
     palette[blocks[idxXyz(x, y, z, width, length)]] ?? "minecraft:air";
   const solidAt = (x: number, y: number, z: number): boolean => {
@@ -162,6 +162,8 @@ export function buildSchematicMesh(
         if (isEmpty(state, empty, x, y, z, hidden)) continue;
         const baked = assets.states[state];
         if (!baked) continue;
+        const block = state.split("[", 1)[0];
+        const { positions, uvs, colors } = /(?:^|[:_])(?:glass|glass_pane)$/.test(block) ? glass : opaque;
         for (const quad of baked.quads) {
           if (quad.cull && !neighborOk(quad.cull, x, y, z, width, height, length, stateAt, assets, empty, hidden)) {
             continue;
@@ -184,6 +186,7 @@ export function buildSchematicMesh(
     }
   }
 
+  const positions = opaque.positions.concat(glass.positions);
   if (positions.length === 0) {
     return {
       positions: new Float32Array(),
@@ -216,8 +219,9 @@ export function buildSchematicMesh(
   const extent = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) || 1;
   return {
     positions: new Float32Array(positions),
-    uvs: new Float32Array(uvs),
-    colors: new Float32Array(colors),
+    uvs: new Float32Array(opaque.uvs.concat(glass.uvs)),
+    colors: new Float32Array(opaque.colors.concat(glass.colors)),
+    opaqueVertices: opaque.positions.length / 3,
     center,
     min,
     max,

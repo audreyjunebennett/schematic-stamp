@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from mc_block_models import DEFAULT_JAR, MinecraftAssets, redstone_wire_color
+from mc_block_models import DEFAULT_JAR, FACE_NORMALS, MinecraftAssets, redstone_wire_color
 
 
 @unittest.skipUnless(DEFAULT_JAR.is_file(), "Minecraft 26.2 jar not installed")
@@ -16,6 +16,29 @@ class McBlockModelTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         cls.assets.close()
+
+    def test_rotated_cube_culls_against_the_correct_neighbour(self) -> None:
+        for block, flag in (("observer", "powered"), ("dropper", "triggered")):
+            for facing in FACE_NORMALS:
+                state = f"minecraft:{block}[facing={facing},{flag}=false]"
+                with self.subTest(state=state):
+                    quads = self.assets.bake_quads(state)
+                    self.assertEqual({q["cull"] for q in quads}, set(FACE_NORMALS))
+                    for quad in quads:
+                        normal = FACE_NORMALS[quad["cull"]]
+                        axis = next(i for i, value in enumerate(normal) if value)
+                        for vertex in quad["verts"]:
+                            self.assertAlmostEqual(vertex[axis], (normal[axis] + 1) / 2)
+
+    def test_rails_have_one_double_sided_surface(self) -> None:
+        for block in ("rail", "powered_rail", "detector_rail", "activator_rail"):
+            power = "" if block == "rail" else "powered=false,"
+            for shape in ("north_south", "east_west", "ascending_north", "ascending_east"):
+                state = f"minecraft:{block}[{power}shape={shape},waterlogged=false]"
+                with self.subTest(state=state):
+                    quads = self.assets.bake_quads(state)
+                    self.assertEqual(len(quads), 1)
+                    self.assertEqual(quads[0]["shade"], 1.0)
 
     def test_decorated_pot_uses_entity_texture(self) -> None:
         quads = self.assets.bake_quads(
