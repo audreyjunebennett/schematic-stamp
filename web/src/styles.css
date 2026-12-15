@@ -1146,14 +1146,31 @@ kbd {
   position: fixed; z-index: 50; box-sizing: border-box;
   background: rgb(var(--panel-rgb)); color: var(--text);
   border: 1px solid rgba(var(--fg-rgb), 0.18); border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(var(--shadow-rgb), 0.45);
   font-size: 0.82rem; overflow: hidden;
 }
 .stamp-import-pop[hidden] { display: none; }
-.stamp-import-pop header { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
-.stamp-import-pop h2 { margin: 0; font-size: 0.92rem; font-weight: 600; }
-.stamp-import-pop h2 .where { color: var(--accent); }
-.stamp-import-pop .pick-category { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); }
+.stamp-import-pop {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  transition: clip-path 180ms ease-out;
+}
+.stamp-import-pop.open { box-shadow: 0 12px 32px rgba(var(--shadow-rgb), 0.45); }
+.stamp-import-pop header { border-bottom: 1px solid var(--line); background: rgba(var(--accent-rgb), 0.14); }
+/* Same box and type as .stamp-import-button, so "Import" stays put while the panel opens around it. */
+.stamp-import-pop .pop-title {
+  display: flex; align-items: center; gap: 5px; width: 100%;
+  background: none; border: 0; color: var(--accent); cursor: pointer;
+  font: inherit; font-size: 0.8rem; font-weight: 600; padding: 4px 8px; text-align: left;
+}
+.stamp-import-pop .pop-title svg { width: 14px; height: 14px; flex: none; }
+.stamp-import-pop .pop-title .into { color: var(--text); opacity: 0; transition: opacity 140ms 60ms; }
+.stamp-import-pop.open .pop-title .into { opacity: 1; }
+.stamp-import-pop .pop-title .where { color: var(--accent); }
+.stamp-import-pop .pop-title .caret { margin-left: auto; font-size: 0.65rem; opacity: 0.8; }
+.stamp-import-pop .pick-category { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; color: var(--muted); }
+.stamp-import-button.under-pop { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .stamp-import-pop, .stamp-import-pop .pop-title .into { transition: none; }
+}
 .stamp-import-pop .pick-category[hidden] { display: none; }
 .stamp-import-pop select {
   flex: 1; background: var(--input-bg); color: var(--text); border: 1px solid var(--line);

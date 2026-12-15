@@ -321,6 +321,8 @@ export function mountStampHud(
     /* ignore */
   }
   if (state.layout !== "list") state.layout = "grid";
+  if (state.tab && state.tab !== "favorites" && !catalog.categories.includes(state.tab)) state.tab = "";
+  if (state.selectedId && !catalog.stamps.some((stamp) => stamp.id === state.selectedId)) state.selectedId = "";
 
   function save(): void {
     localStorage.setItem(

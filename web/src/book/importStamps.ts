@@ -100,7 +100,7 @@ export function mountImport(options: ImportOptions): void {
   pop.hidden = true;
   pop.innerHTML = `
     <header>
-      <h2>Import into <span class="where"></span></h2>
+      <button type="button" class="pop-title" aria-label="Close import">${ICONS.upload}<span class="word">Import</span><span class="into">into <span class="where"></span></span><span class="caret" aria-hidden="true">▴</span></button>
       <label class="pick-category" hidden>Category <select></select></label>
     </header>
     <section class="way">
@@ -127,6 +127,7 @@ export function mountImport(options: ImportOptions): void {
     </footer>`;
   document.body.append(pop);
   const where = pop.querySelector<HTMLElement>(".where")!;
+  const title = pop.querySelector<HTMLButtonElement>(".pop-title")!;
   const pickCategory = pop.querySelector<HTMLElement>(".pick-category")!;
   const select = pop.querySelector("select")!;
   for (const name of categories) select.append(new Option(label(name), name));
@@ -154,30 +155,61 @@ export function mountImport(options: ImportOptions): void {
     }
   }
 
-  function place(): void {
+  /** The panel starts exactly where the button is, so the button's "Import" becomes the panel's first word. */
+  function place(): DOMRect {
     const rect = button.getBoundingClientRect();
     const width = Math.min(360, window.innerWidth - 16);
     pop.style.width = width + "px";
-    pop.style.top = rect.bottom + 6 + "px";
-    pop.style.left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) + "px";
+    pop.style.top = rect.top + "px";
+    pop.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
+    title.style.minHeight = rect.height - 2 + "px";
+    return rect;
   }
 
+  /** Clip the panel to the button's box: open grows from it, close shrinks back into it. */
+  function buttonClip(rect: DOMRect): string {
+    const box = pop.getBoundingClientRect();
+    const right = box.right - rect.right;
+    const bottom = box.bottom - rect.bottom;
+    return `inset(${rect.top - box.top}px ${right}px ${bottom}px ${rect.left - box.left}px round 6px)`;
+  }
+
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let closing: ReturnType<typeof setTimeout> | undefined;
+
   function open(): void {
+    clearTimeout(closing);
     const here = currentCategory();
     pickCategory.hidden = Boolean(here);
     if (!here && !categories.includes(select.value)) select.value = categories.includes("others") ? "others" : categories[0];
     if (!busy) status.textContent = "";
-    place();
+    where.textContent = label(target());
+    const rect = place();
     pop.hidden = false;
+    pop.classList.remove("open");
+    pop.style.clipPath = buttonClip(rect);
+    void pop.offsetWidth;
+    pop.classList.add("open");
+    pop.style.clipPath = "inset(0 round 12px)";
     button.setAttribute("aria-expanded", "true");
+    button.classList.add("under-pop");
+    title.focus({ preventScroll: true });
     void showFolder();
   }
 
   function close(): void {
-    if (busy) return;
-    pop.hidden = true;
+    if (busy || pop.hidden) return;
+    pop.classList.remove("open");
+    pop.style.clipPath = buttonClip(button.getBoundingClientRect());
     button.setAttribute("aria-expanded", "false");
+    closing = setTimeout(() => {
+      pop.hidden = true;
+      button.classList.remove("under-pop");
+    }, reduceMotion.matches ? 0 : 180);
+    button.focus({ preventScroll: true });
   }
+
+  title.onclick = close;
 
   button.onclick = () => (pop.hidden ? open() : close());
   select.onchange = () => void showFolder();
