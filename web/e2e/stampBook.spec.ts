@@ -41,22 +41,22 @@ test("top level lists categories; push into one and back", async ({ page }) => {
   await page.goto("/");
   const redstoneRow = page.locator('.hud-cat[data-tab="redstone"]');
   await expect(redstoneRow).toBeVisible();
-  await expect(page.locator("#hud-back")).toBeHidden();
+  await expect(page.locator("#hud-home")).toBeDisabled();
   await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", "Search all stamps");
 
   await redstoneRow.click();
-  await expect(page.locator("#hud-back")).toBeVisible();
+  await expect(page.locator("#hud-home")).toBeEnabled();
   await expect(page.locator("#hud-library-title")).toHaveText(/Redstone/i);
   await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", /Search Redstone/i);
   expect(await count(page)).toBe(redstone.length);
   await expect(page.locator("#hud-library-grid .hud-thumb").first()).toBeVisible();
 
-  await page.locator("#hud-back").click();
-  await expect(page.locator("#hud-back")).toBeHidden();
+  await page.locator("#hud-home").click();
+  await expect(page.locator("#hud-home")).toBeDisabled();
   await redstoneRow.click();
   await page.locator("#world").click({ position: { x: 700, y: 450 } });
   await page.keyboard.press("Backspace");
-  await expect(page.locator("#hud-back")).toBeHidden();
+  await expect(page.locator("#hud-home")).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
@@ -86,7 +86,7 @@ test("a stamp opens from the address with its lists and layers", async ({ page }
   await expect(page.locator("#hud-materials")).toBeVisible();
   await expect(page.locator("#hud-materials-title")).toHaveText(andGate.name);
   await expect(page.locator("#hud-materials-list li").first()).toBeVisible();
-  await expect(page.locator("#status")).toHaveText("", { timeout: 20_000 });
+  await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
   await expect(page.locator("#hud-slices")).toBeVisible();
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible();
   expect(errors).toEqual([]);
@@ -122,7 +122,7 @@ test("builds multiply counts; ticks persist and clear", async ({ page }) => {
 test("settings tab lists blocks to set by hand and ticks them", async ({ page }) => {
   const withSettings = redstone.find((s) => s.id === "redstone-brewer-chest") ?? andGate;
   await page.goto(`/#/redstone/${withSettings.id}`);
-  await expect(page.locator("#status")).toHaveText("", { timeout: 20_000 });
+  await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
   await page.locator('[data-list="settings"]').click();
   await expect(page.locator("#hud-settings-list")).toBeVisible();
   const rows = page.locator("#hud-settings-list li[data-setting]");
@@ -143,7 +143,7 @@ test("the 3D view draws the selected stamp", async ({ page }) => {
     await page.goto(`/#/redstone/${id}`);
     await page.reload();
     await expect(page.locator("#hud-materials-title")).toHaveText(catalog.stamps.find((s) => s.id === id)!.name);
-    await expect(page.locator("#status")).toHaveText("", { timeout: 20_000 });
+    await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
     await page.waitForTimeout(500);
     return page.locator("#world canvas").first().screenshot();
   };
@@ -174,7 +174,7 @@ test("the 3D view draws the selected stamp", async ({ page }) => {
 
 test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }) => {
   await page.goto("/#/redstone");
-  await expect(page.locator("#hud-back")).toBeVisible();
+  await expect(page.locator("#hud-home")).toBeEnabled();
   await page.locator("#world").click({ position: { x: 700, y: 450 } });
   await page.keyboard.press("/");
   await expect(page.locator("#hud-search")).toBeFocused();
@@ -187,5 +187,5 @@ test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }
   await expect(page.locator(".hud-library")).not.toHaveClass(/collapsed/);
 
   await page.keyboard.press("Backspace");
-  await expect(page.locator("#hud-back")).toBeHidden();
+  await expect(page.locator("#hud-home")).toBeDisabled();
 });

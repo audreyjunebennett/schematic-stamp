@@ -135,6 +135,26 @@ class ListViewDetailTests(unittest.TestCase):
         self.assertNotIn("blocks", slim_record(record))
         detailed = slim_record(record, details=True)
         self.assertEqual((detailed["blocks"], detailed["main"], detailed["summary"]), (11, ["Oak Planks", "Glass"], "s"))
+        self.assertEqual(detailed["kinds"], 2)
+
+    def test_sort_facts_only_in_the_web_index(self) -> None:
+        from shopping_list import slim_record
+        record = {"id": "x", "category": "boats", "name": "X", "size": "9×9×9", "fit": [2, 1, 3], "added": 1700000000,
+                  "materials": [{"name": "Oak Planks", "count": 6}]}
+        self.assertNotIn("fit", slim_record(record))
+        detailed = slim_record(record, details=True)
+        self.assertEqual((detailed["fit"], detailed["added"]), ([2, 1, 3], 1700000000))
+
+    def test_footprint_ignores_air_and_the_display_floor(self) -> None:
+        from array import array
+        from shopping_list import build_footprint
+        palette = {0: "minecraft:air", 1: "minecraft:oak_planks", 2: "minecraft:gray_wool"}
+        width, height, length = 5, 3, 4
+        cells = array("i", [0] * (width * height * length))
+        cells[0 + 0 * width + 0 * width * length] = 2
+        for x, y, z in ((1, 1, 1), (3, 2, 1), (2, 1, 2)):
+            cells[x + z * width + y * width * length] = 1
+        self.assertEqual(build_footprint(width, height, length, cells, palette), (3, 2, 2))
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,7 +23,7 @@ import {
   schematicFocus,
   type LoadedSchematic,
 } from "./viewer/schematicMesh";
-import { voxelHiddenBySlices } from "./viewer/slices";
+import { hiddenSlices, voxelHiddenBySlices } from "./viewer/slices";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -65,6 +65,8 @@ let loaded: LoadedSchematic | null = null;
 let viewingId = "";
 let loadGen = 0;
 const blockAssets = loadMcAssets();
+/** Only the first stamp is framed; after that the camera holds still and only the model changes. */
+let framed = false;
 let assetsReady: Awaited<ReturnType<typeof loadMcAssets>> | null = null;
 let hud: ReturnType<typeof mountStampHud> | null = null;
 let slices: ReturnType<typeof mountSlicesPanel> | null = null;
@@ -88,13 +90,12 @@ if (import.meta.env.DEV) {
         minY: box ? box.min.y : null,
         maxY: box ? box.max.y : null,
         volume: loaded ? [loaded.volume.width, loaded.volume.height, loaded.volume.length] : null,
+        camera: [...ctx.camera.position.toArray(), ...ctx.controls.target.toArray()].map((n) => Math.round(n * 100) / 100),
         slices: state
           ? {
               axis: state.axis,
-              count: (state.axis === "vertical" ? state.vertical : state.horizontal).length,
-              hidden: (state.axis === "vertical" ? state.vertical : state.horizontal)
-                .map((shown, i) => (shown === false ? i : -1))
-                .filter((i) => i >= 0),
+              count: state.layers[state.axis].length,
+              hidden: hiddenSlices(state),
             }
           : null,
         sliceRebuilds,
@@ -142,9 +143,21 @@ function scheduleSliceRebuild(): void {
   });
 }
 
-function setStatus(text: string): void {
-  statusEl.textContent = text;
-  statusEl.hidden = !text;
+/** A load that finishes sooner than this shows no "Loading" note: the stamp's name already appears in its panel. */
+const SLOW_LOAD_MS = 700;
+let statusTimer = 0;
+
+function setStatus(text: string, delayMs = 0): void {
+  window.clearTimeout(statusTimer);
+  const show = () => {
+    statusEl.textContent = text;
+    statusEl.hidden = !text;
+  };
+  statusEl.toggleAttribute("data-busy", Boolean(text) && delayMs > 0);
+  if (delayMs > 0 && text) {
+    statusEl.hidden = true;
+    statusTimer = window.setTimeout(show, delayMs);
+  } else show();
 }
 
 function itemName(itemId: string): string {
@@ -160,7 +173,8 @@ const escHtml = (text: string) =>
  * Block info panel contents, always in the same order: position, block, settings, contents, notes,
  * then any other blocks of the hovered list row.
  */
-function blockInfoHtml(x: number, y: number, z: number, others: [number, number, number][] = []): string {
+/** What the Block panel says about one block; `count` above 1 means a list row outlined that many, so no single position is shown. */
+function blockInfoHtml(x: number, y: number, z: number, count = 1): string {
   if (!loaded) return "";
   const { width, length, palette, blocks, contents } = loaded.volume;
   const cell = idxXyz(x, y, z, width, length);
@@ -173,19 +187,16 @@ function blockInfoHtml(x: number, y: number, z: number, others: [number, number,
     lines.length || empty
       ? `<section><h3>${title}</h3>${lines.length ? `<ul>${lines.map((l) => `<li>${escHtml(l)}</li>`).join("")}</ul>` : `<p class="meta">${empty}</p>`}</section>`
       : "";
-  const pos = (px: number, py: number, pz: number) => `<span>X <b>${px}</b></span><span>Y <b>${py}</b></span><span>Z <b>${pz}</b></span>`;
+  const where =
+    count > 1
+      ? `<span><b>${count}</b> outlined in this build</span>`
+      : `<span>X <b>${x}</b></span><span>Y <b>${y}</b></span><span>Z <b>${z}</b></span>`;
   return (
-    `<div class="info-pos">${pos(x, y, z)}</div>` +
+    `<div class="info-pos">${where}</div>` +
     `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
     list("Settings", settings, held.length ? undefined : "Default: nothing to set by hand") +
     list("Holds", held) +
-    list("Notes", notes) +
-    (others.length
-      ? `<section><h3>Also at</h3><ul class="info-others">${others
-          .slice(0, 12)
-          .map(([ox, oy, oz]) => `<li class="info-pos">${pos(ox, oy, oz)}</li>`)
-          .join("")}${others.length > 12 ? `<li class="meta">and ${others.length - 12} more</li>` : ""}</ul></section>`
-      : "")
+    list("Notes", notes)
   );
 }
 
@@ -218,8 +229,7 @@ function onRowHover(row: ListRowHover | null): void {
   markOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
   if (!cells.length || !loaded) return;
   const { width, length } = loaded.volume;
-  const [first, ...rest] = cells.map((cell) => cellXyz(cell, width, length));
-  hud?.showBlockInfo(blockInfoHtml(...first, rest));
+  hud?.showBlockInfo(blockInfoHtml(...cellXyz(cells[0], width, length), cells.length));
 }
 
 function clearHover(): void {
@@ -269,27 +279,24 @@ async function viewStamp(stamp: Stamp): Promise<void> {
   if (viewingId === stamp.id && loaded) return;
   const gen = ++loadGen;
   const started = performance.now();
-  setStatus(`Loading ${stamp.name}…`);
+  setStatus(`Loading ${stamp.name}…`, SLOW_LOAD_MS);
   try {
     const initial = assetsReady ?? await blockAssets;
     if (gen !== loadGen) return;
-    disposeSchematic(ctx.scene, loaded);
-    loaded = null;
-    slices?.setVolume(null);
-    refreshBlockGrid();
-    refreshRedstoneLabels();
-    clearHover();
+    // The current build and its layers stay up while the next one loads, then swap in one frame.
     const next = await loadSchematicMesh(stamp.schem, initial.assets, initial.texture);
     if (gen !== loadGen) {
       disposeSchematic(ctx.scene, next);
       return;
     }
+    disposeSchematic(ctx.scene, loaded);
+    clearHover();
     loaded = next;
     if (initial !== assetsReady) refreshAppearance();
     viewingId = stamp.id;
     markOutline.set([], null, null, null);
     settingsOutline.set([], null, null, null);
-    hud?.showBlockInfo(`<p class="meta">Hover a block in the view, or a row in a list.</p>`);
+    hud?.showBlockInfo("");
     hud?.setSettings(stamp.id, settingsSummary(next.volume.blocks, next.volume.palette, itemName, next.volume.contents, itemIdFromState));
     slices?.setVolume(next.volume);
     showSettingsOutline();
@@ -297,7 +304,9 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     refreshRedstoneLabels();
     if (blockGrid.enabled()) refreshBlockGrid();
     const focus = schematicFocus(next.mesh);
-    camera.setFit(focus.center, focus.extent);
+    if (framed) camera.setSubject(focus.center, focus.extent);
+    else camera.setFit(focus.center, focus.extent);
+    framed = true;
     setStatus("");
     if (import.meta.env.DEV) {
       loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), ...lastLoadPhases });
@@ -332,7 +341,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => hud?.back() },
     { group: "Stamps", keys: ["B"], match: ["b"], label: "Show stamps as pictures or a list", run: () => hud?.toggleLayout() },
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Star or unstar the open stamp", run: () => hud?.toggleStar() },
-    { group: "Layers", keys: ["V"], match: ["v"], label: "Switch vertical / horizontal layers", run: () => slices?.toggleAxis() },
+    { group: "Layers", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
     { group: "Layers", keys: ["0"], match: ["0"], label: "Show every layer again", run: () => slices?.showAll() },
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },
     { group: "Panels", keys: ["2"], match: ["2"], label: "Fold or open layers", run: () => foldPanel("#hud-slices") },

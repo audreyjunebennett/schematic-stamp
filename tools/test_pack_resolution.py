@@ -24,8 +24,10 @@ class PackResolutionTests(unittest.TestCase):
             assets = MinecraftAssets(jar, pack)
             try:
                 atlas, uv = pack_atlas(["block/base", "block/detail"], assets)
-                self.assertEqual(atlas.size, (64, 32))
-                self.assertEqual(uv["block/detail"], (0.5, 0, 1, 1))
-                self.assertEqual([atlas.getpixel((x, 0))[0] for x in (0, 1, 2, 32, 33)], [255, 255, 0, 255, 0])
+                # Two 32px sprites, each inside a 1px border that repeats its edge.
+                self.assertEqual(atlas.size, (68, 34))
+                self.assertEqual(uv["block/detail"], (35 / 68, 1 / 34, 67 / 68, 33 / 34))
+                # The 16px vanilla red pixel doubles; the pack's stays one pixel; borders copy the edge.
+                self.assertEqual([atlas.getpixel((x, 1))[0] for x in (0, 1, 2, 3, 34, 35, 36)], [255, 255, 255, 0, 255, 255, 0])
             finally:
                 assets.close()

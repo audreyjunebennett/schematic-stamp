@@ -21,6 +21,20 @@ import stamp_config
 DEFAULT_JAR = stamp_config.minecraft_jar()
 
 # Minecraft face shading (smooth lighting off) — the distinctive in-game look.
+# Blocks older schematics name by an id the game has since renamed.
+RENAMED_BLOCKS = {"chain": "iron_chain"}
+
+# Dye colours as the game tints banner cloth with them (DyeColor texture diffuse colours).
+DYE_COLORS = {
+    name: (int(hexv[0:2], 16) / 255, int(hexv[2:4], 16) / 255, int(hexv[4:6], 16) / 255)
+    for name, hexv in {
+        "white": "F9FFFE", "orange": "F9801D", "magenta": "C74EBD", "light_blue": "3AB3DA",
+        "yellow": "FED83D", "lime": "80C71F", "pink": "F38BAA", "gray": "474F52",
+        "light_gray": "9D9D97", "cyan": "169C9C", "purple": "8932B8", "blue": "3C44AA",
+        "brown": "835432", "green": "5E7C16", "red": "B02E26", "black": "1D1D21",
+    }.items()
+}
+
 FACE_SHADE = {
     "up": 1.0,
     "down": 0.5,
@@ -283,6 +297,7 @@ class MinecraftAssets:
         if ns and ns != "minecraft":
             self._baked_states[state] = []
             return []
+        name = RENAMED_BLOCKS.get(name, name)
         blockstate = self._read_json(f"blockstates/{name}.json")
         applies: list[dict] = []
         if blockstate is None:
@@ -491,15 +506,7 @@ class MinecraftAssets:
 
         banner_color = self._banner_color(base)
         if banner_color is not None:
-            elem = {
-                "from": [4.0, 0.0, 7.5],
-                "to": [12.0, 16.0, 8.5],
-                "faces": {
-                    "north": {"texture": f"#wool"},
-                    "south": {"texture": f"#wool"},
-                },
-            }
-            return self._element_quads(elem, {"wool": f"block/{banner_color}_wool"}, 0, 0, False)
+            return self._banner_quads(banner_color, wall="_wall_banner" in base, props=props)
 
         if base == "minecraft:decorated_pot":
             return self._decorated_pot_quads(props)
@@ -532,6 +539,75 @@ class MinecraftAssets:
 
         return None
 
+    def _banner_quads(self, color: str, *, wall: bool, props: dict[str, str]) -> list[dict]:
+        """Flag, crossbar and (standing only) pole cut from the 64x64 banner sheet, at the game's 2/3 scale.
+
+        Laid out facing south, then turned: a standing banner by `rotation` in 22.5 degree steps, a wall
+        banner to `facing`, hanging from the top of the wall behind it and down into the block below.
+        The flag is the sheet's white cloth tinted with the dye colour; patterns are not drawn.
+        """
+        sheet = "entity/banner/banner_base"
+        px = 16.0 / 24.0  # one banner-sheet pixel, in block-model units
+
+        def box(x0: float, y0: float, z0: float, w: int, h: int, d: int, u: int, v: int) -> list[dict]:
+            """A box `w` x `h` x `d` sheet pixels from (x0, y0, z0) model units, unwrapped from (u, v) as entity models are."""
+            region = lambda ru, rv, rw, rh: f"{sheet}@{ru},{rv},{rw},{rh}"
+            full = [0.0, 0.0, 16.0, 16.0]
+            faces = {
+                "up": region(u + d, v, w, d),
+                "down": region(u + d + w, v, w, d),
+                "east": region(u, v + d, d, h),
+                "south": region(u + d, v + d, w, h),
+                "west": region(u + d + w, v + d, d, h),
+                "north": region(u + d + w + d, v + d, w, h),
+            }
+            elem = {
+                "from": [x0, y0, z0],
+                "to": [x0 + w * px, y0 + h * px, z0 + d * px],
+                "faces": {side: {"texture": f"#{side}", "uv": full} for side in faces},
+            }
+            return self._element_quads(elem, faces, 0, 0, False)
+
+        if wall:
+            top = 16.0 * (-0.1666667 - 0.3125 + 32 / 24)
+            back = 16.0 * (0.5 - 0.4375)
+            quads = box(8 - 10 * px, top - 2 * px, back - 1 * px, 20, 2, 2, 0, 42)
+            flag = box(8 - 10 * px, top - 40 * px, back + 1 * px, 20, 40, 1, 0, 0)
+        else:
+            quads = box(8 - 1 * px, 0.0, 8 - 1 * px, 2, 42, 2, 44, 0)
+            quads += box(8 - 10 * px, 42 * px, 8 - 1 * px, 20, 2, 2, 0, 42)
+            flag = box(8 - 10 * px, 4 * px, 8 + 1 * px, 20, 40, 1, 0, 0)
+        tint = DYE_COLORS[color]
+        for quad in flag:
+            quad["tint"] = tint
+        quads += flag
+
+        if wall:
+            angle = {"south": 0.0, "west": 90.0, "north": 180.0, "east": 270.0}.get(props.get("facing", "north"), 180.0)
+        else:
+            angle = 22.5 * (int(props.get("rotation", "0")) % 16)
+        rad = math.radians(angle)
+        c, s = math.cos(rad), math.sin(rad)
+
+        def turn(x: float, z: float) -> tuple[float, float]:
+            # Clockwise seen from above, as `rotation` counts: south, then west, north, east.
+            dx, dz = x - 0.5, z - 0.5
+            return dx * c - dz * s + 0.5, dx * s + dz * c + 0.5
+
+        for quad in quads:
+            turned = []
+            for x, y, z in quad["verts"]:
+                tx, tz = turn(x, z)
+                turned.append((tx, y, tz))
+            quad["verts"] = turned
+            nx, ny, nz = quad["normal"]
+            normal = (nx * c - nz * s, ny, nx * s + nz * c)
+            quad["normal"] = normal
+            quad["face"] = _shade_from_normal(normal)
+            quad["shade"] = FACE_SHADE[quad["face"]]
+            quad["cull"] = None
+        return quads
+
     def _box_quads(
         self,
         fr: tuple[float, float, float],
@@ -552,27 +628,38 @@ class MinecraftAssets:
         return self._element_quads(elem, dict(face_textures), 0, rot_y, False)
 
     def _decorated_pot_quads(self, props: dict[str, str]) -> list[dict]:
+        """Body, narrow ring and wider lip as the game draws the pot, 20 pixels tall, cut from its sheets.
+
+        The 32x32 base sheet holds the lip's top with its opening, the lip and ring sides, and the body's
+        top and bottom; each side of the body shows the middle 14 pixels of the side sheet.
+        """
         facing = props.get("facing", "north")
         rot_y = {"north": 0, "east": 90, "south": 180, "west": 270}.get(facing, 0)
-        side = "entity/decorated_pot/decorated_pot_side"
-        base_tex = "entity/decorated_pot/decorated_pot_base"
-        faces = {
-            "north": side,
-            "south": side,
-            "east": side,
-            "west": side,
-            "up": base_tex,
-            "down": base_tex,
-        }
-        quads = self._box_quads((1.0, 0.0, 1.0), (15.0, 16.0, 15.0), faces, rot_y=rot_y)
-        quads.extend(
-            self._box_quads(
-                (5.0, 16.0, 5.0),
-                (11.0, 17.0, 11.0),
-                {name: base_tex for name in FACE_CORNERS},
-                rot_y=rot_y,
-            )
+        sheet = "entity/decorated_pot/decorated_pot_base"
+        side = "entity/decorated_pot/decorated_pot_side@1,0,14,16"
+        full = [0.0, 0.0, 16.0, 16.0]
+
+        def region(x: int, y: int, w: int, h: int) -> str:
+            return f"{sheet}@{x},{y},{w},{h}"
+
+        def box(fr, to, faces: dict[str, str]) -> list[dict]:
+            elem = {
+                "from": list(fr),
+                "to": list(to),
+                "faces": {name: {"texture": f"#{name}", "uv": full} for name in faces},
+            }
+            return self._element_quads(elem, dict(faces), 0, rot_y, False)
+
+        def ring_sides(y: int, w: int, h: int) -> dict[str, str]:
+            return {name: region(i * w, y, w, h) for i, name in enumerate(("east", "north", "west", "south"))}
+
+        quads = box(
+            (1.0, 0.0, 1.0),
+            (15.0, 16.0, 15.0),
+            {"north": side, "south": side, "east": side, "west": side, "up": region(0, 13, 14, 14), "down": region(14, 13, 14, 14)},
         )
+        quads += box((5.0, 16.0, 5.0), (11.0, 17.0, 11.0), ring_sides(11, 6, 1))
+        quads += box((4.0, 17.0, 4.0), (12.0, 20.0, 12.0), {"up": region(16, 0, 8, 8), "down": region(8, 0, 8, 8), **ring_sides(8, 8, 3)})
         return quads
 
     def _chest_quads(self, sheet: str, facing: str, half: str = "single") -> list[dict]:
@@ -728,7 +815,8 @@ class MinecraftAssets:
             shade_key = _shade_from_normal((nx, ny, nz))
             shade = FACE_SHADE[shade_key]
             # Cull against the world neighbour on the rotated side of the model.
-            cull = None if uvlock else face.get("cullface")
+            # uvlock pins the texture, not the block: the face is still hidden by its neighbour.
+            cull = face.get("cullface")
             if cull in FACE_NORMALS and (rot_x or rot_y):
                 cull = _shade_from_normal(_rotate_normal(FACE_NORMALS[cull], rot_x, rot_y))
             tintindex = face.get("tintindex")

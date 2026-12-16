@@ -282,9 +282,35 @@ def _center_mesh_in_frame(
     return (minx + span / 2) - mesh_cx, (maxy - span / 2) - mesh_cy
 
 
+# Blocks with no item of their own show the item you place them with: carrots are planted from a carrot.
+PLACED_FROM = {
+    "carrots": "carrot",
+    "potatoes": "potato",
+    "beetroots": "beetroot_seeds",
+    "cocoa": "cocoa_beans",
+    "sweet_berry_bush": "sweet_berries",
+    "pitcher_crop": "pitcher_pod",
+    "torchflower_crop": "torchflower_seeds",
+    "melon_stem": "melon_seeds",
+    "attached_melon_stem": "melon_seeds",
+    "pumpkin_stem": "pumpkin_seeds",
+    "attached_pumpkin_stem": "pumpkin_seeds",
+    "cave_vines": "glow_berries",
+    "cave_vines_plant": "glow_berries",
+    "big_dripleaf_stem": "big_dripleaf",
+    "redstone_wire": "redstone",
+    "tripwire": "string",
+    "water_cauldron": "cauldron",
+    "lava_cauldron": "cauldron",
+    "powder_snow_cauldron": "cauldron",
+    "chain": "iron_chain",
+}
+
+
 def _item_path(item_id: str) -> str:
     _ns, _, path = item_id.partition(":")
-    return path or item_id.replace("minecraft:", "")
+    path = path or item_id.replace("minecraft:", "")
+    return PLACED_FROM.get(path, path)
 
 
 def render_item_icon(assets: MinecraftAssets, item_id: str, size: int = ICON_SIZE) -> Image.Image:

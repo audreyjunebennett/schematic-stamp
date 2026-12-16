@@ -166,6 +166,8 @@ body {
   object-fit: cover;
   display: block;
 }
+/* A picture still waiting to load shows the empty tile, never a broken-image icon or text. */
+.hud-thumb img:not([src]) { visibility: hidden; }
 .hud-thumb:hover { border-color: rgba(var(--fg-rgb), 0.35); }
 .hud-thumb.selected {
   box-shadow: 0 0 0 2px var(--gold);
@@ -190,6 +192,9 @@ body {
 .hud-materials[hidden] {
   display: none;
 }
+/* Still showing the last stamp while the next loads: dim only if it takes a moment, so quick switches never flash. */
+.hud-materials { transition: opacity 0.15s ease; }
+.hud-materials.pending { opacity: 0.6; transition: opacity 0.25s ease 0.35s; }
 .hud-materials-head {
   display: flex;
   justify-content: space-between;
@@ -278,19 +283,27 @@ body {
 }
 .meta { color: var(--muted); font-size: 12px; margin: 0; }
 .star {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--hud-btn);
+  height: var(--hud-btn);
+  padding: 0;
   background: rgba(var(--fg-rgb), 0.06);
   border: 1px solid var(--line);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 0.3rem 0.6rem;
+  color: var(--muted);
+  border-radius: 8px;
   cursor: pointer;
-  font: inherit;
   flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
+.star svg { transition: fill 0.15s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
 .star:hover, .star.active {
   border-color: var(--gold);
   color: var(--gold);
 }
+/* Starred: a filled star that pops a little. */
+.star.active svg { fill: currentColor; transform: scale(1.08); }
 
 .hud-slices {
   position: relative;
@@ -308,75 +321,99 @@ body {
   display: none;
 }
 .hud-slices h2 {
+  gap: 0.4rem;
   margin: 0 0 0.45rem;
   font-size: 0.8rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--gold);
 }
+.hud-slices-title { margin-right: auto; }
+/* Y / X / Z: a small segmented switch beside the heading. */
 .hud-slice-axis {
-  display: flex;
-  width: 100%;
+  display: inline-flex;
+  letter-spacing: 0;
+  text-transform: none;
 }
-.hud-slice-axis-btn {
-  flex: 1 1 50%;
-  min-width: 0;
-  padding: 0.4rem 0.5rem;
+.hud-slice-axis-btn,
+.hud-slice-all {
+  min-width: 1.75rem;
+  height: 1.6rem;
+  padding: 0 0.4rem;
   border: 1px solid rgba(var(--fg-rgb), 0.2);
   background: rgba(var(--fg-rgb), 0.06);
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
 }
-.hud-slice-axis-btn:first-child {
-  border-radius: 6px 0 0 6px;
-}
-.hud-slice-axis-btn:last-child {
-  border-radius: 0 6px 6px 0;
-  margin-left: -1px;
-}
-.hud-slice-axis-btn:hover {
+.hud-slice-axis-btn + .hud-slice-axis-btn { margin-left: -1px; }
+.hud-slice-axis-btn:first-child { border-radius: 5px 0 0 5px; }
+.hud-slice-axis-btn:last-child { border-radius: 0 5px 5px 0; }
+.hud-slice-all { border-radius: 5px; font-weight: 500; }
+.hud-slice-axis-btn:hover,
+.hud-slice-all:hover:not(:disabled) {
   background: rgba(var(--fg-rgb), 0.12);
+  color: var(--text);
 }
 .hud-slice-axis-btn.active {
+  position: relative;
   background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--gold);
   color: var(--gold);
   z-index: 1;
 }
+.hud-slice-all:disabled { opacity: 0.4; cursor: default; }
+.collapsed .hud-slice-axis,
+.collapsed .hud-slice-all { display: none; }
 .hud-slice-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  margin-top: 0.5rem;
 }
+/* One numbered square per layer, wrapping into a grid; drag across squares to paint them. */
 .hud-slice-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(1.9rem, 1fr));
+  gap: 0.25rem;
   user-select: none;
   touch-action: none;
 }
 .hud-slice {
-  width: 100%;
-  text-align: left;
-  padding: 0.4rem 0.55rem;
-  border-radius: 6px;
-  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
   background: rgba(var(--accent-rgb), 0.18);
   color: var(--gold);
   font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 .hud-slice:hover {
-  box-shadow: 0 0 0 1px rgba(var(--fg-rgb), 0.22);
+  box-shadow: 0 0 0 1px rgba(var(--fg-rgb), 0.3);
+}
+/* Squares added by a switch of axis or stamp grow in as the panel eases to its new height. */
+.hud-slice.entering { animation: hud-slice-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes hud-slice-in {
+  from { opacity: 0; transform: scale(0.6); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-slice.entering { animation: none; }
 }
 .hud-slice.hidden {
-  background: rgba(var(--fg-rgb), 0.04);
+  background: transparent;
   border-color: rgba(var(--fg-rgb), 0.14);
+  border-style: dashed;
   color: var(--muted);
-  opacity: 0.62;
-  filter: grayscale(0.4);
+  font-weight: 400;
+  opacity: 0.55;
 }
 
 #camera-root {
@@ -440,23 +477,38 @@ body {
   padding: 8px 14px;
 }
 
-.collapsible-head { padding-right: 1.6rem; }
+.collapsible-head { padding-right: calc(var(--hud-btn) + 0.5rem); flex-shrink: 0; cursor: default; }
+h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-btn); }
 .panel-fold {
   position: absolute;
-  top: 0.3rem;
-  right: 0.4rem;
-  width: 1.4rem;
-  height: 1.4rem;
+  top: 0.45rem;
+  right: 0.45rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--hud-btn);
+  height: var(--hud-btn);
   padding: 0;
-  border: 0;
-  border-radius: 5px;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font: inherit;
-  line-height: 1;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.panel-fold:hover { background: rgba(var(--fg-rgb), 0.12); color: var(--text); }
+.panel-fold:hover { background: rgba(var(--fg-rgb), 0.12); border-color: rgba(var(--fg-rgb), 0.35); color: var(--text); }
+.panel-fold-chevron {
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-top: -0.25rem;
+  border-right: 2.5px solid currentColor;
+  border-bottom: 2.5px solid currentColor;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), margin 0.18s ease;
+}
+.collapsed .panel-fold-chevron,
+.folding .panel-fold-chevron { transform: rotate(-45deg); margin-top: 0; margin-right: 0.2rem; }
 .collapsible.collapsed > :not(.collapsible-head) { display: none !important; }
 .collapsible.collapsed > .collapsible-head { margin-bottom: 0; }
 .hud-library.collapsed .hud-library-head input,
@@ -523,6 +575,8 @@ body {
   --left-width: 300px;
   --right-width: 360px;
   --strip-height: 2.9rem;
+  /** The smallest a button in a panel heading may be. */
+  --hud-btn: 2rem;
 }
 .hud-col {
   position: absolute;
@@ -560,6 +614,9 @@ body {
   width: 100%;
 }
 .hud-col > .hud-slices.collapsed { flex: 0 0 auto; }
+/* Layers stay pinned to the bottom left and Block info to the bottom right, whatever sits above them. */
+.hud-col > .hud-slices,
+.hud-col > .hud-info { margin-top: auto; }
 /* With the stamps folded, layers take the rest of the column and only scroll when they still don't fit. */
 .hud-col > .hud-library.collapsed ~ .hud-slices { max-height: none; }
 
@@ -568,35 +625,146 @@ body {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 1.6rem;
+  min-height: var(--hud-btn);
 }
 .hud-nav h2 {
   margin: 0;
-  font-size: 0.8rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 1.05rem;
+  font-weight: 700;
   color: var(--gold);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .hud-nav-count { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
-.hud-layout { margin-left: auto; display: inline-flex; gap: 2px; }
-.hud-layout button {
-  width: 1.6rem;
-  height: 1.6rem;
-  padding: 0;
-  border-radius: 6px;
+/* View and sort, between the search box and the results. */
+.hud-library-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.hud-library.collapsed .hud-library-tools { display: none; }
+/* Only the title row shares its line with the fold button; search and tools use the full width. */
+.hud-library-head.collapsible-head { padding-right: 0.45rem; }
+.hud-library .hud-nav { padding-right: calc(var(--hud-btn) + 0.1rem); }
+/* Categories: Pictures / List fill the row. Inside a category they slide left to make room for the sort menu. */
+.hud-library-tools {
+  --tools-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  gap: 0;
+}
+.hud-layout {
+  display: inline-flex;
+  flex: 1 1 100%;
+  min-width: 0;
+  transition: flex-basis 0.32s var(--tools-ease);
+  padding: 2px;
+  gap: 2px;
   border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+}
+.hud-layout button {
+  /* Equal halves when there is room; never narrower than the label, so a selection can't spill past the frame. */
+  flex: 1 1 0;
+  min-width: max-content;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: calc(var(--hud-btn) - 6px);
+  padding: 0 0.45rem;
+  /* The frame's 8px corner less its 1px border and 2px padding, so the curves run parallel. */
+  border-radius: 5px;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.85rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
   line-height: 1;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.hud-layout button:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
+.hud-layout button span { font-size: 0.95rem; font-weight: 400; }
+.hud-layout button:hover { color: var(--text); background: rgba(var(--fg-rgb), 0.08); }
 .hud-layout button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.14); }
-.hud-library.collapsed .hud-layout { display: none; }
+.hud-sort {
+  flex: 0 1 0%;
+  min-width: 0;
+  width: 0;
+  margin-left: 0;
+  opacity: 0;
+  transform: translateX(0.75rem);
+  height: var(--hud-btn);
+  padding: 0;
+  border: 0 solid rgba(var(--fg-rgb), 0.15);
+  transition:
+    flex-basis 0.32s var(--tools-ease),
+    margin 0.32s var(--tools-ease),
+    padding 0.32s var(--tools-ease),
+    opacity 0.12s ease,
+    transform 0.32s var(--tools-ease);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.hud-sort:hover, .hud-sort:focus-visible { border-color: rgba(var(--fg-rgb), 0.35); color: var(--text); }
+.hud-sort option { color: var(--text); }
+.has-sort .hud-layout { flex-basis: 54%; }
+.has-sort .hud-sort {
+  flex-basis: 46%;
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border-width: 1px;
+  opacity: 1;
+  transform: none;
+  /* Fade in once the toggle has mostly made room. */
+  transition:
+    flex-basis 0.32s var(--tools-ease),
+    margin 0.32s var(--tools-ease),
+    padding 0.32s var(--tools-ease),
+    opacity 0.2s ease 0.1s,
+    transform 0.32s var(--tools-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-layout, .hud-sort, .has-sort .hud-sort { transition: none; }
+}
+
+/* Categories as pictures: tiles with the name under the picture. */
+.hud-cat-list.as-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+}
+.hud-cat-list.as-grid .hud-cat {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 4px 4px 0.35rem;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.hud-cat-list.as-grid .hud-cat:hover { transform: translateY(-1px); }
+.hud-cat-list.as-grid .hud-cat-thumb {
+  flex: none;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.hud-cat-list.as-grid .hud-cat-name {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.15;
+  min-height: 2.3em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hud-cat-list.as-grid .hud-cat-count { font-size: 0.68rem; text-align: center; }
+.hud-cat-list.as-grid .hud-cat-go { display: none; }
 
 /* List view: one row per stamp, picture on the left, name and a line of details beside it. */
 .hud-library-grid.as-list { grid-template-columns: 1fr; gap: 4px; }
@@ -637,22 +805,34 @@ body {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.hud-back {
+/* Breadcrumb: the book is the home of every category; it reads "you are here" until a category opens. */
+.hud-home {
   flex: 0 0 auto;
-  width: 1.6rem;
-  height: 1.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--hud-btn);
+  height: var(--hud-btn);
   padding: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid rgba(var(--fg-rgb), 0.2);
   background: rgba(var(--fg-rgb), 0.06);
-  color: var(--text);
-  font: inherit;
-  font-size: 1.1rem;
-  line-height: 1;
+  color: var(--muted);
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.hud-back:hover { background: rgba(var(--fg-rgb), 0.12); border-color: var(--gold); color: var(--gold); }
-.hud-back[hidden] { display: none; }
+.hud-home:not(:disabled):hover { background: rgba(var(--fg-rgb), 0.12); border-color: var(--gold); color: var(--gold); }
+.hud-home:disabled { color: var(--gold); border-color: transparent; background: transparent; cursor: default; }
+.hud-crumb-sep {
+  flex: 0 0 auto;
+  margin: 0 -0.1rem;
+  color: var(--muted);
+  opacity: 0.55;
+  font-size: 1.2rem;
+  font-weight: 300;
+  line-height: 1;
+}
+.hud-crumb-sep[hidden] { display: none; }
 .hud-cat-list {
   display: flex;
   flex-direction: column;
@@ -930,8 +1110,8 @@ kbd {
 }
 #hud-info-body section ul { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; }
 #hud-info-body section li { margin: 0.1rem 0; }
-#hud-info-body .info-others { list-style: none; padding-left: 0; }
-#hud-info-body .info-others .info-pos { font-size: 0.78rem; }
+/* "Default: nothing to set by hand" takes the same line as a single setting, so the panel doesn't wiggle between them. */
+#hud-info-body section p.meta { margin: 0.1rem 0; font-size: 0.85rem; line-height: inherit; }
 
 /* Under the list tabs: builds counter and how much is ticked off. */
 .list-tools {
@@ -984,21 +1164,26 @@ kbd {
 .hud-materials li.done .item-name, .hud-materials li.done .count { opacity: 0.45; text-decoration: line-through; }
 .hud-materials li.done .item-icon { opacity: 0.45; }
 
-/* Share mode: cards turn over to blueprints that show each stamp's licence; click or drag to pick. */
+/* Share mode: cards turn over to show each stamp's licence; click or drag to pick. */
+.hud-library-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0.45rem 0.45rem 0 0;
+}
+.hud-library-foot[hidden] { display: none; }
 .hud-share-toggle {
-  height: 1.6rem;
-  padding: 0 0.55rem;
-  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 7px;
   border: 1px solid rgba(var(--fg-rgb), 0.15);
   background: transparent;
   color: var(--muted);
-  font: inherit;
-  font-size: 0.75rem;
   cursor: pointer;
 }
 .hud-share-toggle:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
-.hud-share-toggle[aria-pressed="true"] { color: #fff; border-color: #6fa8ff; background: #1d4f91; }
-.hud-library.collapsed .hud-share-toggle,
+.hud-library.collapsed .hud-library-foot,
 .hud-library.collapsed .hud-share-bar { display: none; }
 
 .hud-thumb.flip {
@@ -1019,13 +1204,13 @@ kbd {
 .hud-thumb.flip .front { background: var(--thumb-bg); border: 1px solid rgba(var(--fg-rgb), 0.12); }
 .hud-thumb.flip .back {
   transform: rotateY(180deg);
-  background: #16468c;
-  border: 1px solid rgba(190, 220, 255, 0.45);
+  background: var(--thumb-bg);
+  border: 1px solid #6fa8ff;
 }
 .hud-library.sharing .hud-thumb.flip .front { transform: rotateY(-180deg); }
 .hud-library.sharing .hud-thumb.flip .back { transform: rotateY(0deg); }
-.hud-thumb.flip .back img.bp { width: 100%; height: 100%; object-fit: cover; display: block; }
-.hud-thumb.flip .back img.bp:not([src]) { visibility: hidden; }
+.hud-thumb.flip .face > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hud-thumb.flip img:not([src]) { visibility: hidden; }
 
 .hud-library.sharing .hud-library-grid { user-select: none; cursor: cell; touch-action: none; }
 .hud-library.sharing .hud-thumb img { -webkit-user-drag: none; }
@@ -1058,12 +1243,14 @@ kbd {
   background: #5b6478;
 }
 .hud-thumb.flip .lic { position: absolute; left: 3px; bottom: 3px; max-width: calc(100% - 6px); overflow: hidden; text-overflow: ellipsis; }
-.lic-bought { background: #a8661c; }
-.lic-ours { background: #2f8a4b; }
-.lic-private { background: #7b4aa8; }
-.lic-unlicensed { background: #a83a3a; }
+/* Light labels with dark text, so they read on the pictures and on the blue Share rows alike. */
+.lic { color: #1d1a14; background: #dfe3ea; }
+.lic-bought { background: #f3cf86; }
+.lic-ours { background: #a9e2b7; }
+.lic-private { background: #d6c0f0; }
+.lic-unlicensed { background: #f4b3ac; }
 
-/* Share mode in the list: each row turns over (top to bottom) to a blueprint row, pick box on the blueprint. */
+/* Share mode in the list: each row turns over (top to bottom) to show its licence, pick box on the picture. */
 .hud-library-grid.as-list .share-row.flip { padding: 0; }
 .hud-library-grid.as-list .share-row .face {
   display: flex;
@@ -1072,20 +1259,19 @@ kbd {
   padding: 3px 0.4rem 3px 3px;
 }
 .hud-library-grid.as-list .share-row .front { transform: rotateX(0deg); }
-.hud-library-grid.as-list .share-row .back { transform: rotateX(180deg); color: #eaf3ff; }
+.hud-library-grid.as-list .share-row .back { transform: rotateX(180deg); background: rgba(29, 79, 145, 0.22); border: 1px solid rgba(111, 168, 255, 0.6); }
 .hud-library.sharing .hud-library-grid.as-list .share-row .front { transform: rotateX(-180deg); }
 .hud-library.sharing .hud-library-grid.as-list .share-row .back { transform: rotateX(0deg); }
-.hud-library-grid.as-list .share-row .back .hud-row-detail { color: rgba(234, 243, 255, 0.75); }
-.share-row .bp-pic {
+.share-row .share-pic {
   position: relative;
   flex: 0 0 52px;
   width: 52px;
   height: 52px;
   border-radius: 4px;
   overflow: hidden;
-  outline: 1px solid rgba(190, 220, 255, 0.45);
+  background: var(--thumb-bg);
 }
-.hud-library-grid.as-list .share-row .bp-pic img.bp { width: 100%; height: 100%; border-radius: 0; }
+.hud-library-grid.as-list .share-row .share-pic img { width: 100%; height: 100%; border-radius: 0; }
 .hud-library-grid.as-list .share-row .lic { position: static; }
 
 .cat-check {
@@ -1114,36 +1300,42 @@ kbd {
   padding: 0.5rem 0.55rem;
   border-radius: 8px;
   border: 1px solid #6fa8ff;
-  background: rgba(29, 79, 145, 0.35);
+  background: rgba(29, 79, 145, 0.14);
+  color: var(--text);
 }
 .hud-share-bar[hidden] { display: none; }
-.hud-share-line { display: flex; align-items: baseline; gap: 0.5rem; justify-content: space-between; }
-.hud-share-count { font-size: 0.8rem; font-weight: 600; }
+.hud-share-line { display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; }
+.hud-share-count { font-size: 1.05rem; font-weight: 700; }
 .hud-share-bar .link {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--gold);
+  color: var(--text);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
   cursor: pointer;
   text-decoration: underline;
+  text-decoration-color: #6fa8ff;
+  text-underline-offset: 2px;
 }
 .hud-share-bar .link[hidden] { display: none; }
-.hud-share-mix { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; font-size: 0.72rem; color: var(--muted); }
+.hud-share-mix { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; font-size: 0.78rem; color: var(--text); opacity: 0.85; }
 .hud-share-mix:empty { display: none; }
 .hud-share-actions { display: flex; justify-content: space-between; gap: 0.5rem; }
 .hud-share-actions button {
   padding: 0.3rem 0.8rem;
   border-radius: 6px;
-  border: 1px solid rgba(var(--fg-rgb), 0.25);
-  background: rgba(var(--fg-rgb), 0.06);
+  border: 1px solid rgba(var(--fg-rgb), 0.3);
+  background: var(--panel, transparent);
   color: var(--text);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
+  font-weight: 600;
   cursor: pointer;
 }
-.hud-share-actions button.primary { background: var(--gold); border-color: var(--gold); color: #1a1405; font-weight: 700; }
+.hud-share-actions button.primary { background: #1d4f91; border-color: #1d4f91; color: #fff; font-weight: 700; }
+.hud-share-actions button.primary:not(:disabled):hover { background: #255fae; }
 .hud-share-actions button:disabled { opacity: 0.45; cursor: default; }
 /* Import: a button beside the search box that opens a GitHub-style dropdown. */
 .stamp-import-row { display: flex; gap: 6px; }

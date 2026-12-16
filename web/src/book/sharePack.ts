@@ -5,24 +5,28 @@ export type LicenceKind = "bought" | "ours" | "private" | "unlicensed";
 
 export type SourceInfo = { name: string; licence: string; kind: LicenceKind };
 
-export const LICENCE_LABELS: Record<LicenceKind | "unknown", { short: string; long: string }> = {
-  bought: { short: "Bought", long: "Paid for: licensed to you for your own use" },
-  ours: { short: "Ours", long: "Drawn in this repository: free for anyone" },
-  private: { short: "Private", long: "Someone's own save, shared with you privately" },
-  unlicensed: { short: "No licence", long: "Free to download, but no licence stated: the maker keeps all rights" },
-  unknown: { short: "Unknown", long: "Source not recorded" },
+/** short names the licence; tiny fits under a picture tile; long is the tooltip. */
+export const LICENCE_LABELS: Record<LicenceKind | "unknown", { short: string; tiny: string; long: string }> = {
+  bought: { short: "Personal use", tiny: "Personal", long: "A paid pack: licensed for the buyer's own use" },
+  ours: { short: "Free, credit", tiny: "Free", long: "Drawn in this repository: free for anyone, with credit" },
+  private: { short: "Private", tiny: "Private", long: "Someone's own save, shared privately" },
+  unlicensed: { short: "All rights reserved", tiny: "Reserved", long: "Free to download, but no licence stated: the maker keeps all rights" },
+  unknown: { short: "Unknown", tiny: "Unknown", long: "Source not recorded" },
 };
 
 export function licenceOf(src: string | undefined, sources: Record<string, SourceInfo> | undefined): {
   kind: LicenceKind | "unknown";
   short: string;
+  tiny: string;
   title: string;
 } {
   const source = src ? sources?.[src] : undefined;
   const kind = source?.kind ?? "unknown";
   const text = LICENCE_LABELS[kind];
+  // A named open licence (CC0, CC BY, MIT…) is shown as itself.
+  const named = source?.licence && /^(CC|MIT|GPL|Apache)\b/.test(source.licence) ? source.licence : "";
   const title = source ? `${text.long}. ${source.name}${source.licence ? ` (${source.licence})` : ""}` : text.long;
-  return { kind, short: text.short, title };
+  return { kind, short: named || text.short, tiny: named || text.tiny, title };
 }
 
 /** Counts by licence kind, for the Share bar. */
@@ -33,51 +37,6 @@ export function licenceMix(srcs: (string | undefined)[], sources: Record<string,
     counts.set(short, (counts.get(short) ?? 0) + 1);
   }
   return counts;
-}
-
-const BLUEPRINT = [22, 70, 140];
-
-/**
- * A blueprint look from a picture: white edge lines on blueprint blue with a faint grid.
- * The background is the colour of the picture's corner.
- */
-export function blueprintFrom(image: CanvasImageSource, size = 128): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  ctx.drawImage(image, 0, 0, size, size);
-  const src = ctx.getImageData(0, 0, size, size).data;
-  const lum = new Float32Array(size * size);
-  const solid = new Uint8Array(size * size);
-  const [br, bg, bb] = [src[0], src[1], src[2]];
-  for (let i = 0; i < size * size; i++) {
-    const r = src[i * 4], g = src[i * 4 + 1], b = src[i * 4 + 2], a = src[i * 4 + 3];
-    lum[i] = 0.299 * r + 0.587 * g + 0.114 * b;
-    const far = Math.abs(r - br) + Math.abs(g - bg) + Math.abs(b - bb);
-    solid[i] = a > 40 && far > 45 ? 1 : 0;
-  }
-  const out = ctx.createImageData(size, size);
-  const px = out.data;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = y * size + x;
-      const at = (dx: number, dy: number) => {
-        const xx = Math.min(size - 1, Math.max(0, x + dx));
-        const yy = Math.min(size - 1, Math.max(0, y + dy));
-        return lum[yy * size + xx] + solid[yy * size + xx] * 90;
-      };
-      const gx = at(1, -1) + 2 * at(1, 0) + at(1, 1) - at(-1, -1) - 2 * at(-1, 0) - at(-1, 1);
-      const gy = at(-1, 1) + 2 * at(0, 1) + at(1, 1) - at(-1, -1) - 2 * at(0, -1) - at(1, -1);
-      const edge = Math.min(1, Math.max(0, (Math.hypot(gx, gy) - 40) / 120));
-      const grid = x % 16 === 0 || y % 16 === 0 ? 0.13 : x % 4 === 0 || y % 4 === 0 ? 0.04 : 0;
-      const shade = 1 - 0.18 * Math.hypot(x - size / 2, y - size / 2) / size;
-      const white = Math.max(edge * 0.95, solid[i] ? 0.07 : 0, grid);
-      for (let c = 0; c < 3; c++) px[i * 4 + c] = BLUEPRINT[c] * shade * (1 - white) + 245 * white;
-      px[i * 4 + 3] = 255;
-    }
-  }
-  ctx.putImageData(out, 0, 0);
-  return canvas.toDataURL("image/png");
 }
 
 export type PackStamp = { id: string; category: string; name: string; schem: string; src?: string };

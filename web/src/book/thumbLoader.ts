@@ -9,12 +9,15 @@
 export type ThumbLoader = {
   /** Start watching every img[data-src] under root (call after the grid is rebuilt). */
   watch: (root: ParentNode) => void;
+  /** True once this picture has loaded, so a rebuilt tile can show it at once instead of queueing. */
+  loaded: (src: string) => boolean;
   inFlight: () => number;
   queued: () => number;
 };
 
 export function createThumbLoader(maxInFlight = 3, rootMargin = "120px"): ThumbLoader {
   const queue = new Set<HTMLImageElement>();
+  const done = new Set<string>();
   let active = 0;
   let generation = 0;
 
@@ -28,15 +31,16 @@ export function createThumbLoader(maxInFlight = 3, rootMargin = "120px"): ThumbL
       observer.unobserve(img);
       active++;
       const gen = generation;
-      const done = () => {
-        img.removeEventListener("load", done);
-        img.removeEventListener("error", done);
+      const finish = (event: Event) => {
+        img.removeEventListener("load", finish);
+        img.removeEventListener("error", finish);
+        if (event.type === "load") done.add(src);
         // A grid rebuild resets the counter; ignore completions from the old grid.
         if (gen === generation) active = Math.max(0, active - 1);
         pump();
       };
-      img.addEventListener("load", done);
-      img.addEventListener("error", done);
+      img.addEventListener("load", finish);
+      img.addEventListener("error", finish);
       img.src = src;
     }
   }
@@ -61,6 +65,7 @@ export function createThumbLoader(maxInFlight = 3, rootMargin = "120px"): ThumbL
       observer.disconnect();
       root.querySelectorAll<HTMLImageElement>("img[data-src]").forEach((img) => observer.observe(img));
     },
+    loaded: (src) => done.has(src),
     inFlight: () => active,
     queued: () => queue.size,
   };

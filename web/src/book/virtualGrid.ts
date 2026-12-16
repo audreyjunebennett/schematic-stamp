@@ -67,11 +67,21 @@ export function createVirtualGrid(
     const start = firstRow * columns;
     const end = Math.min(count, (lastRow + 1) * columns);
     if (!force && start === shown[0] && end - 1 === shown[1]) return;
+    const [oldStart, oldLast] = shown;
+    const overlaps = !force && count > 0 && start <= oldLast && end - 1 >= oldStart && grid.childElementCount === oldLast - oldStart + 1;
     shown = [start, end - 1];
     grid.style.paddingTop = `${firstRow * rowHeight}px`;
     const after = Math.max(0, rows - lastRow - 1);
     grid.style.paddingBottom = `${Math.max(0, after * rowHeight - (after ? 0 : gap))}px`;
-    grid.innerHTML = count ? renderTiles(start, end) : renderTiles(0, 0);
+    if (overlaps) {
+      // Scrolling: keep the tiles still in view so their pictures never reload or flash.
+      for (let i = oldStart; i < start; i++) grid.firstElementChild?.remove();
+      for (let i = oldLast; i > end - 1; i--) grid.lastElementChild?.remove();
+      if (start < oldStart) grid.insertAdjacentHTML("afterbegin", renderTiles(start, oldStart));
+      if (end - 1 > oldLast) grid.insertAdjacentHTML("beforeend", renderTiles(oldLast + 1, end));
+    } else {
+      grid.innerHTML = count ? renderTiles(start, end) : renderTiles(0, 0);
+    }
     afterRender();
   }
 
