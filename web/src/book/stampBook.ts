@@ -57,6 +57,12 @@ export type Stamp = {
   summary?: string;
   /** Key into Catalog.sources: where the stamp came from (Share mode only shows it). */
   src?: string;
+  /** How many different blocks it takes, from catalog.json. */
+  kinds?: number;
+  /** Width, height and length of the blocks actually placed (the capture box can be much larger). */
+  fit?: [number, number, number];
+  /** When the stamp joined the library, in seconds since 1970. */
+  added?: number;
 };
 
 type StampJson = {
@@ -85,7 +91,10 @@ export type Catalog = {
 };
 
 /** Slim index entry as written to catalog.json. */
-export type CatalogEntry = Pick<Stamp, "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src">;
+export type CatalogEntry = Pick<
+  Stamp,
+  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added"
+>;
 
 export const PREVIEW_COUNT = 4;
 
@@ -223,6 +232,7 @@ type HudState = {
   selectedId: string;
   favorites: string[];
   layout: LibraryLayout;
+  sort: LibrarySort;
 };
 
 const STORE = "schematic-stamp-book";
@@ -265,9 +275,54 @@ export function label(tab: string): string {
   return tab.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+export type LibrarySort = "catalog" | "newest" | "smallest" | "largest" | "simplest" | "varied" | "fewest" | "most";
+
+/** Sort choices in the order the menu lists them. */
+export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
+  { value: "catalog", label: "Library order" },
+  { value: "newest", label: "Newest" },
+  { value: "smallest", label: "Smallest" },
+  { value: "largest", label: "Largest" },
+  { value: "simplest", label: "Fewest types" },
+  { value: "varied", label: "Most types" },
+  { value: "fewest", label: "Fewest blocks" },
+  { value: "most", label: "Most blocks" },
+];
+
+const footprint = (stamp: Stamp) => (stamp.fit ? stamp.fit[0] * stamp.fit[2] : Infinity);
+const volume = (stamp: Stamp) => (stamp.fit ? stamp.fit[0] * stamp.fit[1] * stamp.fit[2] : Infinity);
+
+/**
+ * Stamps in the chosen order; a stamp missing the fact sorts last, and ties keep library order.
+ * Footprint is the ground area the build covers, then its volume.
+ */
+export function sortStamps(stamps: Stamp[], sort: LibrarySort): Stamp[] {
+  if (sort === "catalog") return stamps;
+  const missingLast = (value: number | undefined, descending: boolean) =>
+    value === undefined || !Number.isFinite(value) ? Infinity : descending ? -value : value;
+  const keys: Record<Exclude<LibrarySort, "catalog">, (stamp: Stamp) => number[]> = {
+    newest: (s) => [missingLast(s.added, true)],
+    smallest: (s) => [missingLast(footprint(s), false), missingLast(volume(s), false)],
+    largest: (s) => [missingLast(footprint(s), true), missingLast(volume(s), true)],
+    simplest: (s) => [missingLast(s.kinds, false), missingLast(s.blocks, false)],
+    varied: (s) => [missingLast(s.kinds, true), missingLast(s.blocks, true)],
+    fewest: (s) => [missingLast(s.blocks, false)],
+    most: (s) => [missingLast(s.blocks, true)],
+  };
+  const key = keys[sort];
+  return stamps
+    .map((stamp, index) => ({ stamp, index, key: key(stamp) }))
+    .sort((a, b) => {
+      for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i];
+      return a.index - b.index;
+    })
+    .map((entry) => entry.stamp);
+}
+
 /** Second line of a list row: the stamp's summary, else its size, block count and main materials. */
 export function rowDetail(stamp: Stamp): string {
-  const facts = [stamp.size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean).join(" · ");
+  const size = stamp.fit ? stamp.fit.join("×") : stamp.size;
+  const facts = [size, stamp.blocks ? `${stamp.blocks} blocks` : ""].filter(Boolean).join(" · ");
   if (stamp.summary) return stamp.summary;
   const main = stamp.main?.length ? stamp.main.join(", ") : "";
   return [facts, main].filter(Boolean).join(" · ");
@@ -315,6 +370,7 @@ export function mountStampHud(
     selectedId: "",
     favorites: [],
     layout: "grid",
+    sort: "catalog",
   };
 
   try {
@@ -325,6 +381,7 @@ export function mountStampHud(
   if (state.layout !== "list") state.layout = "grid";
   if (state.tab && state.tab !== "favorites" && !catalog.categories.includes(state.tab)) state.tab = "";
   if (state.selectedId && !catalog.stamps.some((stamp) => stamp.id === state.selectedId)) state.selectedId = "";
+  if (!LIBRARY_SORTS.some((option) => option.value === state.sort)) state.sort = "catalog";
 
   function save(): void {
     localStorage.setItem(
@@ -335,6 +392,7 @@ export function mountStampHud(
         selectedId: state.selectedId,
         favorites: state.favorites,
         layout: state.layout,
+        sort: state.sort,
       }),
     );
     const hash = state.selectedId
@@ -350,7 +408,7 @@ export function mountStampHud(
 
   function visibleStamps(): Stamp[] {
     if (showingCategories()) return [];
-    return filterStamps(catalog.stamps, state.tab, state.search, state.favorites);
+    return sortStamps(filterStamps(catalog.stamps, state.tab, state.search, state.favorites), state.sort);
   }
 
   function selectedStamp(): Stamp | null {
@@ -394,6 +452,7 @@ export function mountStampHud(
     const nav = root.querySelector("#hud-categories") as HTMLElement;
     const q = state.search.trim().toLowerCase();
     (root.querySelector("#hud-library-grid") as HTMLElement).hidden = showingCategories();
+    (root.querySelector("#hud-sort") as HTMLElement).hidden = showingCategories();
     if (state.tab) {
       nav.hidden = true;
       return;
@@ -435,6 +494,9 @@ export function mountStampHud(
   const thumbLoader = createThumbLoader();
   let vgrid: VirtualGrid | null = null;
 
+  /** A picture loaded before goes straight in; a new one waits for the loader so scrolling stays cheap. */
+  const imgSrc = (src: string) => (thumbLoader.loaded(src) ? `src="${esc(src)}"` : `data-src="${esc(src)}"`);
+
   function tileHtml(start: number, end: number): string {
     if (!gridStamps.length) {
       const why = state.search.trim() ? `No stamps match “${esc(state.search.trim())}”` : "No stamps here yet. Use Import to add some.";
@@ -453,10 +515,10 @@ export function mountStampHud(
       if (state.layout === "list") {
         const detail = rowDetail(stamp);
         const tail = where ? `<span class="hud-row-cat">${esc(label(stamp.category))}</span>` : "";
-        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img data-src="${esc(src)}" alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
+        html += `<button type="button" class="hud-thumb hud-row${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img ${imgSrc(src)} alt="" decoding="async"><span class="hud-row-text"><span class="hud-row-name">${esc(stamp.name)}${tail}</span><span class="hud-row-detail">${esc(detail)}</span></span></button>`;
         continue;
       }
-      html += `<button type="button" class="hud-thumb${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}"><img data-src="${esc(src)}" alt="${esc(stamp.name)}" decoding="async"></button>`;
+      html += `<button type="button" class="hud-thumb${selected}" data-id="${esc(stamp.id)}" title="${esc(stamp.name + where)}" aria-label="${esc(stamp.name)}"><img ${imgSrc(src)} alt="" decoding="async"></button>`;
     }
     return html;
   }
@@ -476,6 +538,7 @@ export function mountStampHud(
   function applyLayout(): void {
     const grid = root.querySelector("#hud-library-grid") as HTMLElement;
     grid.classList.toggle("as-list", state.layout === "list");
+    (root.querySelector("#hud-categories") as HTMLElement).classList.toggle("as-grid", state.layout === "grid");
     for (const btn of root.querySelectorAll<HTMLButtonElement>(".hud-layout [data-layout]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.layout === state.layout));
     }
@@ -497,7 +560,7 @@ export function mountStampHud(
   function renderLibrary(): void {
     const grid = libraryGrid();
     const favKey = state.tab === "favorites" ? state.favorites.join(",") : "";
-    const key = `${state.tab}\n${state.search}\n${favKey}`;
+    const key = `${state.tab}\n${state.search}\n${favKey}\n${state.sort}`;
     if (key !== gridKey) {
       gridKey = key;
       gridStamps = visibleStamps();
@@ -910,13 +973,18 @@ export function mountStampHud(
           <button type="button" class="hud-back" id="hud-back" hidden title="Back to all categories (Backspace)" aria-label="Back to all categories">‹</button>
           <h2 id="hud-library-title">Stamps</h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
-          <span class="hud-layout" role="group" aria-label="Show stamps as">
-            <button type="button" data-layout="grid" title="Pictures (B switches)" aria-label="Show as pictures">▦</button>
-            <button type="button" data-layout="list" title="List with names (B switches)" aria-label="Show as a list">☰</button>
-          </span>
           <button type="button" class="hud-share-toggle" id="hud-share-toggle" title="Share: pick stamps to download as a pack" aria-pressed="false">Share</button>
         </div>
         <input id="hud-search" type="search" placeholder="Search all stamps" autocomplete="off">
+        <div class="hud-library-tools">
+          <span class="hud-layout" role="group" aria-label="Show as">
+            <button type="button" data-layout="grid" title="Show as pictures (B switches)"><span aria-hidden="true">▦</span>Pictures</button>
+            <button type="button" data-layout="list" title="Show as a list with names (B switches)"><span aria-hidden="true">☰</span>List</button>
+          </span>
+          <select id="hud-sort" class="hud-sort" aria-label="Sort stamps" title="Sort by: Smallest/Largest = ground area the build covers; types = different blocks it uses">
+            ${LIBRARY_SORTS.map((option) => `<option value="${option.value}">${esc(option.label)}</option>`).join("")}
+          </select>
+        </div>
       </div>
       <div class="hud-library-scroll">
         <nav id="hud-categories" class="hud-cat-list" aria-label="Categories"></nav>
@@ -967,6 +1035,13 @@ export function mountStampHud(
   root.querySelector(".hud-layout")!.addEventListener("click", (event) => {
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-layout]");
     if (btn) setLayout(btn.dataset.layout as LibraryLayout);
+  });
+  const sortMenu = root.querySelector("#hud-sort") as HTMLSelectElement;
+  sortMenu.value = state.sort;
+  sortMenu.addEventListener("change", () => {
+    state.sort = sortMenu.value as LibrarySort;
+    render();
+    scroller().scrollTop = 0;
   });
   applyLayout();
   /** Swap the New category row for a name box; Enter makes the category and opens it. */

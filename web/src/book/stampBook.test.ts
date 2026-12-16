@@ -100,6 +100,25 @@ describe("list view rows", () => {
     assert.equal(rowDetail({ ...base, size: "5×3×7", blocks: 40, main: ["Oak Planks", "Glass"] }), "5×3×7 · 40 blocks · Oak Planks, Glass");
   });
 
+  it("sorts by footprint, age and block types, unknowns last", async () => {
+    const { sortStamps, rowDetail } = await import("./stampBook");
+    const base = { category: "barrels", name: "", previews: [], schem: "", materials: [] };
+    const stamps = [
+      { ...base, id: "wide", fit: [6, 1, 6] as [number, number, number], added: 30, kinds: 2, blocks: 10 },
+      { ...base, id: "unknown" },
+      { ...base, id: "tall", fit: [2, 9, 2] as [number, number, number], added: 10, kinds: 7, blocks: 50 },
+      { ...base, id: "flat", fit: [2, 1, 2] as [number, number, number], added: 20, kinds: 2, blocks: 4 },
+    ];
+    const ids = (sort: Parameters<typeof sortStamps>[1]) => sortStamps(stamps, sort).map((s) => s.id);
+    assert.deepEqual(ids("catalog"), ["wide", "unknown", "tall", "flat"]);
+    assert.deepEqual(ids("smallest"), ["flat", "tall", "wide", "unknown"]);
+    assert.deepEqual(ids("largest"), ["wide", "tall", "flat", "unknown"]);
+    assert.deepEqual(ids("newest"), ["wide", "flat", "tall", "unknown"]);
+    assert.deepEqual(ids("simplest"), ["flat", "wide", "tall", "unknown"]);
+    assert.deepEqual(ids("most"), ["tall", "wide", "flat", "unknown"]);
+    assert.equal(rowDetail({ ...stamps[2], size: "19×10×19" }), "2×9×2 · 50 blocks");
+  });
+
   it("moves one row at a time in the list", () => {
     assert.equal(nextLibraryIndex(3, 9, "ArrowDown", 1), 4);
     assert.equal(nextLibraryIndex(3, 9, "ArrowUp", 1), 2);

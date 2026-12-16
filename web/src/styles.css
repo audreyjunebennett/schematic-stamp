@@ -166,6 +166,8 @@ body {
   object-fit: cover;
   display: block;
 }
+/* A picture still waiting to load shows the empty tile, never a broken-image icon or text. */
+.hud-thumb img:not([src]) { visibility: hidden; }
 .hud-thumb:hover { border-color: rgba(var(--fg-rgb), 0.35); }
 .hud-thumb.selected {
   box-shadow: 0 0 0 2px var(--gold);
@@ -440,23 +442,37 @@ body {
   padding: 8px 14px;
 }
 
-.collapsible-head { padding-right: 1.6rem; }
+.collapsible-head { padding-right: calc(var(--hud-btn) + 0.5rem); flex-shrink: 0; cursor: default; }
+h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-btn); }
 .panel-fold {
   position: absolute;
-  top: 0.3rem;
-  right: 0.4rem;
-  width: 1.4rem;
-  height: 1.4rem;
+  top: 0.45rem;
+  right: 0.45rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--hud-btn);
+  height: var(--hud-btn);
   padding: 0;
-  border: 0;
-  border-radius: 5px;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font: inherit;
-  line-height: 1;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.panel-fold:hover { background: rgba(var(--fg-rgb), 0.12); color: var(--text); }
+.panel-fold:hover { background: rgba(var(--fg-rgb), 0.12); border-color: rgba(var(--fg-rgb), 0.35); color: var(--text); }
+.panel-fold-chevron {
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-top: -0.25rem;
+  border-right: 2.5px solid currentColor;
+  border-bottom: 2.5px solid currentColor;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), margin 0.18s ease;
+}
+.collapsed .panel-fold-chevron { transform: rotate(-45deg); margin-top: 0; margin-right: 0.2rem; }
 .collapsible.collapsed > :not(.collapsible-head) { display: none !important; }
 .collapsible.collapsed > .collapsible-head { margin-bottom: 0; }
 .hud-library.collapsed .hud-library-head input,
@@ -523,6 +539,8 @@ body {
   --left-width: 300px;
   --right-width: 360px;
   --strip-height: 2.9rem;
+  /** The smallest a button in a panel heading may be. */
+  --hud-btn: 2rem;
 }
 .hud-col {
   position: absolute;
@@ -560,6 +578,9 @@ body {
   width: 100%;
 }
 .hud-col > .hud-slices.collapsed { flex: 0 0 auto; }
+/* Layers stay pinned to the bottom left and Block info to the bottom right, whatever sits above them. */
+.hud-col > .hud-slices,
+.hud-col > .hud-info { margin-top: auto; }
 /* With the stamps folded, layers take the rest of the column and only scroll when they still don't fit. */
 .hud-col > .hud-library.collapsed ~ .hud-slices { max-height: none; }
 
@@ -568,7 +589,7 @@ body {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 1.6rem;
+  min-height: var(--hud-btn);
 }
 .hud-nav h2 {
   margin: 0;
@@ -581,22 +602,94 @@ body {
   text-overflow: ellipsis;
 }
 .hud-nav-count { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
-.hud-layout { margin-left: auto; display: inline-flex; gap: 2px; }
-.hud-layout button {
-  width: 1.6rem;
-  height: 1.6rem;
-  padding: 0;
-  border-radius: 6px;
+/* View and sort, between the search box and the results. */
+.hud-library-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.hud-library.collapsed .hud-library-tools { display: none; }
+/* Only the title row shares its line with the fold button; search and tools use the full width. */
+.hud-library-head.collapsible-head { padding-right: 0.45rem; }
+.hud-library .hud-nav { padding-right: calc(var(--hud-btn) + 0.1rem); }
+.hud-layout {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  gap: 2px;
   border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+}
+.hud-layout button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: calc(var(--hud-btn) - 6px);
+  padding: 0 0.55rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.85rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
   line-height: 1;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.hud-layout button:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
+.hud-layout button span { font-size: 0.95rem; font-weight: 400; }
+.hud-layout button:hover { color: var(--text); background: rgba(var(--fg-rgb), 0.08); }
 .hud-layout button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.14); }
-.hud-library.collapsed .hud-layout { display: none; }
+.hud-sort {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--hud-btn);
+  padding: 0 0.4rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.hud-sort:hover, .hud-sort:focus-visible { border-color: rgba(var(--fg-rgb), 0.35); color: var(--text); }
+.hud-sort option { color: var(--text); }
+.hud-sort[hidden] { display: none; }
+
+/* Categories as pictures: tiles with the name under the picture. */
+.hud-cat-list.as-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+}
+.hud-cat-list.as-grid .hud-cat {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 4px 4px 0.35rem;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.hud-cat-list.as-grid .hud-cat:hover { transform: translateY(-1px); }
+.hud-cat-list.as-grid .hud-cat-thumb {
+  flex: none;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.hud-cat-list.as-grid .hud-cat-name {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.15;
+  min-height: 2.3em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hud-cat-list.as-grid .hud-cat-count { font-size: 0.68rem; text-align: center; }
+.hud-cat-list.as-grid .hud-cat-go { display: none; }
 
 /* List view: one row per stamp, picture on the left, name and a line of details beside it. */
 .hud-library-grid.as-list { grid-template-columns: 1fr; gap: 4px; }
@@ -639,17 +732,21 @@ body {
 }
 .hud-back {
   flex: 0 0 auto;
-  width: 1.6rem;
-  height: 1.6rem;
-  padding: 0;
-  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--hud-btn);
+  height: var(--hud-btn);
+  padding: 0 0 0.15rem;
+  border-radius: 8px;
   border: 1px solid rgba(var(--fg-rgb), 0.2);
   background: rgba(var(--fg-rgb), 0.06);
   color: var(--text);
   font: inherit;
-  font-size: 1.1rem;
+  font-size: 1.6rem;
   line-height: 1;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .hud-back:hover { background: rgba(var(--fg-rgb), 0.12); border-color: var(--gold); color: var(--gold); }
 .hud-back[hidden] { display: none; }

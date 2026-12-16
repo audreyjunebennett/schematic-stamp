@@ -33,8 +33,10 @@ from schem_io import (
     library_categories,
     DEFAULT_JAR,
     display_name,
+    is_build_block,
     iter_library_stamps,
     load_schem,
+    parse_state,
     materials_for_schem,
     slug_to_name,
 )
@@ -148,6 +150,41 @@ def stamp_size(stamp_dir: Path) -> tuple[int, int, int]:
     return width, height, length
 
 
+def build_footprint(width: int, height: int, length: int, arr, idx_to_name: dict[int, str]) -> tuple[int, int, int]:
+    """Width, height and length of the box around the blocks you would place, ignoring air and display-only padding.
+    Imported captures share one box size per category, so this is what tells a small build from a big one."""
+    def build_ids(y: int) -> set[int]:
+        return {i for i, name in idx_to_name.items() if is_build_block(parse_state(name)[0], y)}
+
+    ids_at_floor, ids_above = build_ids(0), build_ids(1)
+    xs: list[int] = []
+    ys: list[int] = []
+    zs: list[int] = []
+    layer = width * length
+    for y in range(height):
+        ids = ids_at_floor if y == 0 else ids_above
+        base = y * layer
+        if ids.isdisjoint(arr[base:base + layer]):
+            continue
+        ys.append(y)
+        for z in range(length):
+            row = arr[base + z * width:base + (z + 1) * width]
+            if ids.isdisjoint(row):
+                continue
+            zs.append(z)
+            hits = [x for x, block in enumerate(row) if block in ids]
+            xs.extend((hits[0], hits[-1]))
+    if not ys:
+        return 0, 0, 0
+    return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1, max(zs) - min(zs) + 1
+
+
+def added_time(stamp_dir: Path) -> int:
+    """When the stamp's folder was created (seconds since 1970), for sorting newest first."""
+    st = os.stat(stamp_dir)
+    return int(getattr(st, "st_birthtime", 0) or st.st_ctime)
+
+
 def write_category_html(
     out_path: Path,
     category: str,
@@ -234,8 +271,13 @@ def slim_record(record: dict, details: bool = False) -> dict:
     materials = record.get("materials") or []
     if details and materials:
         slim["blocks"] = sum(int(m["count"]) for m in materials)
+        slim["kinds"] = len(materials)
         top = sorted(materials, key=lambda m: -int(m["count"]))[:3]
         slim["main"] = [str(m["name"]) for m in top]
+    if details and record.get("fit"):
+        slim["fit"] = record["fit"]
+    if details and record.get("added"):
+        slim["added"] = record["added"]
     if details and record.get("summary"):
         slim["summary"] = record["summary"]
     return slim
@@ -315,8 +357,10 @@ def write_book_html(out_path: Path) -> None:
 
 def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) -> dict:
     materials = stamp_materials(stamp_dir, jar)
-    width, height, length = stamp_size(stamp_dir)
+    width, height, length, arr, idx_to_name = load_schem(stamp_dir / "schematic.schem")
     return {
+        "fit": list(build_footprint(width, height, length, arr, idx_to_name)),
+        "added": added_time(stamp_dir),
         "id": stamp_dir.name,
         "category": category,
         "name": stamp_name(stamp_dir),
@@ -382,7 +426,7 @@ def main() -> None:
     categories = library_categories(args.library) if args.all else [args.category]
     summary: list[tuple[str, int]] = []
     records: list[dict] = []
-    with StampCache("guide-records", version=2) as cache:
+    with StampCache("guide-records", version=3) as cache:
         for category in categories:
             category_records = process_category(args.library, guides_dir, category, args.jar, cache)
             if category_records:
