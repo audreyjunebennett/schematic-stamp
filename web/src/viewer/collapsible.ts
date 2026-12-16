@@ -1,3 +1,5 @@
+import { animateFold, settleFold } from "./panelMotion";
+
 const STORAGE_PREFIX = "stamp-book:collapsed:";
 
 function stored(key: string): boolean {
@@ -41,8 +43,9 @@ export function makeCollapsible(panel: HTMLElement, head: HTMLElement, key: stri
   }
 
   function toggle(): void {
+    settleFold(panel);
     const collapsed = !panel.classList.contains("collapsed");
-    apply(collapsed);
+    animateFold(panel, collapsed, () => apply(collapsed));
     remember(key, collapsed);
   }
 

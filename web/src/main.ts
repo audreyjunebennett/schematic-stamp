@@ -289,7 +289,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     viewingId = stamp.id;
     markOutline.set([], null, null, null);
     settingsOutline.set([], null, null, null);
-    hud?.showBlockInfo(`<p class="meta">Hover a block in the view, or a row in a list.</p>`);
+    hud?.showBlockInfo("");
     hud?.setSettings(stamp.id, settingsSummary(next.volume.blocks, next.volume.palette, itemName, next.volume.contents, itemIdFromState));
     slices?.setVolume(next.volume);
     showSettingsOutline();

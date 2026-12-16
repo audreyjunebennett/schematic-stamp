@@ -283,19 +283,27 @@ body {
 }
 .meta { color: var(--muted); font-size: 12px; margin: 0; }
 .star {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--hud-btn);
+  height: var(--hud-btn);
+  padding: 0;
   background: rgba(var(--fg-rgb), 0.06);
   border: 1px solid var(--line);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 0.3rem 0.6rem;
+  color: var(--muted);
+  border-radius: 8px;
   cursor: pointer;
-  font: inherit;
   flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
+.star svg { transition: fill 0.15s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
 .star:hover, .star.active {
   border-color: var(--gold);
   color: var(--gold);
 }
+/* Starred: a filled star that pops a little. */
+.star.active svg { fill: currentColor; transform: scale(1.08); }
 
 .hud-slices {
   position: relative;
@@ -475,7 +483,8 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   transform: rotate(45deg);
   transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), margin 0.18s ease;
 }
-.collapsed .panel-fold-chevron { transform: rotate(-45deg); margin-top: 0; margin-right: 0.2rem; }
+.collapsed .panel-fold-chevron,
+.folding .panel-fold-chevron { transform: rotate(-45deg); margin-top: 0; margin-right: 0.2rem; }
 .collapsible.collapsed > :not(.collapsible-head) { display: none !important; }
 .collapsible.collapsed > .collapsible-head { margin-bottom: 0; }
 .hud-library.collapsed .hud-library-head input,

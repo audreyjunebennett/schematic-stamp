@@ -2,6 +2,7 @@ import { createCategory, mountImport, reopenAt } from "./importStamps";
 import { ITEM_ICON_DISPLAY, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
+import { hidePanel, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
 import type { SettingsRow, StampBlockNote } from "../schem/blockSettings";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
@@ -224,7 +225,7 @@ export type StampHudHandle = {
   toggleListView: () => void;
   /** The list showing now. */
   listView: () => ListView;
-  /** Fill the Block info panel (HTML built by the caller); null keeps the last block shown. */
+  /** Fill the Block info panel (HTML built by the caller) and grow it open; "" shrinks it away, null keeps the last block. */
   showBlockInfo: (html: string | null) => void;
 };
 
@@ -651,15 +652,16 @@ export function mountStampHud(
     clearTimeout(pendingTimer);
     panel.classList.remove("pending");
     shownId = stamp.id;
-    panel.hidden = false;
+    showPanel(panel);
     title.textContent = stamp.name;
     const copies = buildsOf(stamp);
     const total = (stamp.materials || []).reduce((sum, row) => sum + (row.count || 0), 0);
     meta.textContent = stamp.size ? `Size ${stamp.size} · ${total} items` : `${total} items`;
     const starred = state.favorites.includes(stamp.id);
     star.classList.toggle("active", starred);
-    star.textContent = starred ? "Starred" : "Star";
+    star.setAttribute("aria-pressed", String(starred));
     star.title = starred ? "Remove from Favorites (F)" : "Add to Favorites (F)";
+    star.setAttribute("aria-label", starred ? "Remove from Favorites" : "Add to Favorites");
     const credit = root.querySelector("#hud-materials-credit") as HTMLElement;
     const by = stamp.author ? `By ${esc(stamp.author)}` : "";
     const from = stamp.source && /^https?:\/\//.test(stamp.source)
@@ -1042,7 +1044,7 @@ export function mountStampHud(
           <p class="meta" id="hud-materials-meta"></p>
           <p class="meta credit" id="hud-materials-credit" hidden></p>
         </div>
-        <button type="button" class="star" id="hud-star">Star</button>
+        <button type="button" class="star" id="hud-star" aria-pressed="false">${icon("star", 20)}</button>
       </div>
       <div class="list-tabs" role="tablist" aria-label="List">
         <button type="button" role="tab" data-list="shopping" title="Everything to gather before you build (L switches)">Shopping list <span class="tab-count"></span></button>
@@ -1262,10 +1264,14 @@ export function mountStampHud(
     },
     showBlockInfo(html) {
       const panel = root.querySelector("#hud-info") as HTMLElement;
-      panel.hidden = !selectedStamp();
       if (html === null) return;
+      if (!html || !selectedStamp()) {
+        hidePanel(panel);
+        return;
+      }
       (root.querySelector("#hud-info-body") as HTMLElement).innerHTML = html;
       paintMaterialIcons();
+      showPanel(panel);
     },
     toggleStar() {
       const stamp = selectedStamp();
