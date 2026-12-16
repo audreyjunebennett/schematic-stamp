@@ -1300,36 +1300,42 @@ kbd {
   padding: 0.5rem 0.55rem;
   border-radius: 8px;
   border: 1px solid #6fa8ff;
-  background: rgba(29, 79, 145, 0.35);
+  background: rgba(29, 79, 145, 0.14);
+  color: var(--text);
 }
 .hud-share-bar[hidden] { display: none; }
-.hud-share-line { display: flex; align-items: baseline; gap: 0.5rem; justify-content: space-between; }
-.hud-share-count { font-size: 0.8rem; font-weight: 600; }
+.hud-share-line { display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; }
+.hud-share-count { font-size: 1.05rem; font-weight: 700; }
 .hud-share-bar .link {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--gold);
+  color: var(--text);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
   cursor: pointer;
   text-decoration: underline;
+  text-decoration-color: #6fa8ff;
+  text-underline-offset: 2px;
 }
 .hud-share-bar .link[hidden] { display: none; }
-.hud-share-mix { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; font-size: 0.72rem; color: var(--muted); }
+.hud-share-mix { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; font-size: 0.78rem; color: var(--text); opacity: 0.85; }
 .hud-share-mix:empty { display: none; }
 .hud-share-actions { display: flex; justify-content: space-between; gap: 0.5rem; }
 .hud-share-actions button {
   padding: 0.3rem 0.8rem;
   border-radius: 6px;
-  border: 1px solid rgba(var(--fg-rgb), 0.25);
-  background: rgba(var(--fg-rgb), 0.06);
+  border: 1px solid rgba(var(--fg-rgb), 0.3);
+  background: var(--panel, transparent);
   color: var(--text);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
+  font-weight: 600;
   cursor: pointer;
 }
-.hud-share-actions button.primary { background: var(--gold); border-color: var(--gold); color: #1a1405; font-weight: 700; }
+.hud-share-actions button.primary { background: #1d4f91; border-color: #1d4f91; color: #fff; font-weight: 700; }
+.hud-share-actions button.primary:not(:disabled):hover { background: #255fae; }
 .hud-share-actions button:disabled { opacity: 0.45; cursor: default; }
 /* Import: a button beside the search box that opens a GitHub-style dropdown. */
 .stamp-import-row { display: flex; gap: 6px; }
