@@ -68,11 +68,12 @@ export async function loadSchematicMesh(
   const mesh = buildSchematicMesh(volume.width, volume.height, volume.length, volume.blocks, volume.palette, assets);
   const t3 = performance.now();
   lastLoadPhases = { fetchMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), meshMs: Math.round(t3 - t2) };
+  // Front faces only, as in game: back-to-back faces of touching blocks would otherwise fight for the same pixels.
   const material = new THREE.MeshBasicMaterial({
     map: texture,
     vertexColors: true,
     alphaTest: 0.08,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
   });
   const display = new THREE.Mesh(geometryFromArrays(mesh, mesh), [material, new THREE.MeshBasicMaterial({
     map: texture,
@@ -80,7 +81,7 @@ export async function loadSchematicMesh(
     transparent: true,
     depthWrite: false,
     alphaTest: 0.08,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
   })]);
   display.castShadow = true;
   const group = new THREE.Group();

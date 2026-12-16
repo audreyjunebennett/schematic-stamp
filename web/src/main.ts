@@ -145,9 +145,21 @@ function scheduleSliceRebuild(): void {
   });
 }
 
-function setStatus(text: string): void {
-  statusEl.textContent = text;
-  statusEl.hidden = !text;
+/** A load that finishes sooner than this shows no "Loading" note: the stamp's name already appears in its panel. */
+const SLOW_LOAD_MS = 700;
+let statusTimer = 0;
+
+function setStatus(text: string, delayMs = 0): void {
+  window.clearTimeout(statusTimer);
+  const show = () => {
+    statusEl.textContent = text;
+    statusEl.hidden = !text;
+  };
+  statusEl.toggleAttribute("data-busy", Boolean(text) && delayMs > 0);
+  if (delayMs > 0 && text) {
+    statusEl.hidden = true;
+    statusTimer = window.setTimeout(show, delayMs);
+  } else show();
 }
 
 function itemName(itemId: string): string {
@@ -163,7 +175,8 @@ const escHtml = (text: string) =>
  * Block info panel contents, always in the same order: position, block, settings, contents, notes,
  * then any other blocks of the hovered list row.
  */
-function blockInfoHtml(x: number, y: number, z: number, others: [number, number, number][] = []): string {
+/** What the Block panel says about one block; `count` above 1 means a list row outlined that many, so no single position is shown. */
+function blockInfoHtml(x: number, y: number, z: number, count = 1): string {
   if (!loaded) return "";
   const { width, length, palette, blocks, contents } = loaded.volume;
   const cell = idxXyz(x, y, z, width, length);
@@ -176,19 +189,16 @@ function blockInfoHtml(x: number, y: number, z: number, others: [number, number,
     lines.length || empty
       ? `<section><h3>${title}</h3>${lines.length ? `<ul>${lines.map((l) => `<li>${escHtml(l)}</li>`).join("")}</ul>` : `<p class="meta">${empty}</p>`}</section>`
       : "";
-  const pos = (px: number, py: number, pz: number) => `<span>X <b>${px}</b></span><span>Y <b>${py}</b></span><span>Z <b>${pz}</b></span>`;
+  const where =
+    count > 1
+      ? `<span><b>${count}</b> outlined in this build</span>`
+      : `<span>X <b>${x}</b></span><span>Y <b>${y}</b></span><span>Z <b>${z}</b></span>`;
   return (
-    `<div class="info-pos">${pos(x, y, z)}</div>` +
+    `<div class="info-pos">${where}</div>` +
     `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
     list("Settings", settings, held.length ? undefined : "Default: nothing to set by hand") +
     list("Holds", held) +
-    list("Notes", notes) +
-    (others.length
-      ? `<section><h3>Also at</h3><ul class="info-others">${others
-          .slice(0, 12)
-          .map(([ox, oy, oz]) => `<li class="info-pos">${pos(ox, oy, oz)}</li>`)
-          .join("")}${others.length > 12 ? `<li class="meta">and ${others.length - 12} more</li>` : ""}</ul></section>`
-      : "")
+    list("Notes", notes)
   );
 }
 
@@ -221,8 +231,7 @@ function onRowHover(row: ListRowHover | null): void {
   markOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
   if (!cells.length || !loaded) return;
   const { width, length } = loaded.volume;
-  const [first, ...rest] = cells.map((cell) => cellXyz(cell, width, length));
-  hud?.showBlockInfo(blockInfoHtml(...first, rest));
+  hud?.showBlockInfo(blockInfoHtml(...cellXyz(cells[0], width, length), cells.length));
 }
 
 function clearHover(): void {
@@ -272,7 +281,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
   if (viewingId === stamp.id && loaded) return;
   const gen = ++loadGen;
   const started = performance.now();
-  setStatus(`Loading ${stamp.name}…`);
+  setStatus(`Loading ${stamp.name}…`, SLOW_LOAD_MS);
   try {
     const initial = assetsReady ?? await blockAssets;
     if (gen !== loadGen) return;

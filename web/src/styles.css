@@ -1086,8 +1086,8 @@ kbd {
 }
 #hud-info-body section ul { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; }
 #hud-info-body section li { margin: 0.1rem 0; }
-#hud-info-body .info-others { list-style: none; padding-left: 0; }
-#hud-info-body .info-others .info-pos { font-size: 0.78rem; }
+/* "Default: nothing to set by hand" takes the same line as a single setting, so the panel doesn't wiggle between them. */
+#hud-info-body section p.meta { margin: 0.1rem 0; font-size: 0.85rem; line-height: inherit; }
 
 /* Under the list tabs: builds counter and how much is ticked off. */
 .list-tools {

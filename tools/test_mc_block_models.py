@@ -104,6 +104,27 @@ class McBlockModelTests(unittest.TestCase):
         self.assertLess(latch_z("north"), 1 / 16 + 1e-6)
         self.assertGreater(latch_z("south"), 14 / 16)
 
+    def test_cull_labels_turn_with_the_block(self) -> None:
+        """Each face's cull label names the side it lies on, for sideways logs and turned trapdoors alike."""
+        sides = {"east": (0, 1.0), "west": (0, 0.0), "up": (1, 1.0), "down": (1, 0.0), "south": (2, 1.0), "north": (2, 0.0)}
+        for state in (
+            "minecraft:stripped_oak_log[axis=z]",
+            "minecraft:stripped_oak_log[axis=x]",
+            "minecraft:pale_oak_trapdoor[facing=south,half=top,open=false,powered=false,waterlogged=false]",
+            "minecraft:oak_trapdoor[facing=west,half=bottom,open=true,powered=false,waterlogged=false]",
+            "minecraft:oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]",
+        ):
+            for quad in self.assets.bake_quads(state):
+                if not quad["cull"]:
+                    continue
+                axis, plane = sides[quad["cull"]]
+                for vert in quad["verts"]:
+                    self.assertAlmostEqual(vert[axis], plane, places=5, msg=f"{state} {quad['cull']}")
+
+    def test_uvlock_keeps_culling(self) -> None:
+        quads = self.assets.bake_quads("minecraft:oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]")
+        self.assertTrue(any(quad["cull"] for quad in quads))
+
     def test_shulker_boxes_use_block_texture(self) -> None:
         plain = {q["tex"] for q in self.assets.bake_quads("minecraft:shulker_box[facing=up]")}
         purple = {q["tex"] for q in self.assets.bake_quads("minecraft:purple_shulker_box[facing=up]")}

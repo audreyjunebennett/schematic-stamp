@@ -2,7 +2,7 @@ import { createCategory, mountImport, reopenAt } from "./importStamps";
 import { ITEM_ICON_DISPLAY, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
-import { hidePanel, showPanel } from "../viewer/panelMotion";
+import { animateResize, hidePanel, showPanel } from "../viewer/panelMotion";
 import { icon } from "../icons/icons";
 import type { SettingsRow, StampBlockNote } from "../schem/blockSettings";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
@@ -1265,13 +1265,22 @@ export function mountStampHud(
     showBlockInfo(html) {
       const panel = root.querySelector("#hud-info") as HTMLElement;
       if (html === null) return;
+      const body = root.querySelector("#hud-info-body") as HTMLElement;
       if (!html || !selectedStamp()) {
         hidePanel(panel);
+        body.style.minHeight = "";
         return;
       }
-      (root.querySelector("#hud-info-body") as HTMLElement).innerHTML = html;
+      const from = panel.getBoundingClientRect().height;
+      body.innerHTML = html;
       paintMaterialIcons();
-      showPanel(panel);
+      // Within a stamp the panel only grows to fit the tallest block so far, so hovering doesn't make it bounce.
+      const grown = body.style.minHeight;
+      body.style.minHeight = "";
+      const natural = body.getBoundingClientRect().height;
+      body.style.minHeight = `${Math.max(natural, parseFloat(grown) || 0)}px`;
+      if (panel.hidden || panel.classList.contains("leaving")) showPanel(panel);
+      else animateResize(panel, from);
     },
     toggleStar() {
       const stamp = selectedStamp();

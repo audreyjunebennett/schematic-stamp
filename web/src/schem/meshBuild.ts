@@ -84,8 +84,13 @@ function neighborOk(
   if (nx < 0 || ny < 0 || nz < 0 || nx >= width || ny >= height || nz >= length) return true;
   const neighbor = stateAt(nx, ny, nz);
   if (isEmpty(neighbor, empty, nx, ny, nz, hidden)) return true;
-  return !assets.states[neighbor]?.opaque;
+  if (assets.states[neighbor]?.opaque) return false;
+  const base = baseName(neighbor);
+  return !(SELF_CULLING.test(base) && base === baseName(stateAt(x, y, z)));
 }
+
+/** Clear blocks that hide the faces they share with the same block, as glass and water do in game. */
+const SELF_CULLING = /^minecraft:(water|ice|frosted_ice|slime_block|honey_block|glass|tinted_glass|[a-z_]+_stained_glass)$/;
 
 /** Brightness of a face corner by how many of its three outside neighbours are solid (Minecraft's smooth lighting). */
 export const AO_LEVELS = [0.58, 0.72, 0.86, 1];

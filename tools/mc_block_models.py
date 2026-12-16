@@ -728,7 +728,8 @@ class MinecraftAssets:
             shade_key = _shade_from_normal((nx, ny, nz))
             shade = FACE_SHADE[shade_key]
             # Cull against the world neighbour on the rotated side of the model.
-            cull = None if uvlock else face.get("cullface")
+            # uvlock pins the texture, not the block: the face is still hidden by its neighbour.
+            cull = face.get("cullface")
             if cull in FACE_NORMALS and (rot_x or rot_y):
                 cull = _shade_from_normal(_rotate_normal(FACE_NORMALS[cull], rot_x, rot_y))
             tintindex = face.get("tintindex")

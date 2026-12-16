@@ -85,6 +85,15 @@ export function showPanel(panel: HTMLElement): void {
   void animateHeight(panel, { height: from, opacity: from ? 1 : 0, squash: !from }, { height: to, opacity: 1 });
 }
 
+/** Ease a visible panel from the height it had (measured before its content changed) to its new height. */
+export function animateResize(panel: HTMLElement, from: number): void {
+  if (reducedMotion() || panel.hidden || panel.classList.contains("leaving")) return;
+  const to = panel.getBoundingClientRect().height;
+  if (Math.abs(to - from) < 1) return;
+  interrupt(panel);
+  void animateHeight(panel, { height: from }, { height: to });
+}
+
 /** Shrink a panel away and fade it out, then hide it. */
 export function hidePanel(panel: HTMLElement): void {
   if (panel.hidden || panel.classList.contains("leaving")) return;
