@@ -192,6 +192,9 @@ body {
 .hud-materials[hidden] {
   display: none;
 }
+/* Still showing the last stamp while the next loads: dim only if it takes a moment, so quick switches never flash. */
+.hud-materials { transition: opacity 0.15s ease; }
+.hud-materials.pending { opacity: 0.6; transition: opacity 0.25s ease 0.35s; }
 .hud-materials-head {
   display: flex;
   justify-content: space-between;

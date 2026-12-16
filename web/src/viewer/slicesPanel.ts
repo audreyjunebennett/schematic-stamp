@@ -51,21 +51,35 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     });
   }
 
+  /**
+   * Relabel the buttons already there and only add or drop the difference, so switching stamps or
+   * axis changes the list in place instead of emptying it and making the column jump.
+   */
   function renderList(): void {
     const current = state;
     if (!current) {
-      list.innerHTML = "";
+      list.replaceChildren();
       return;
     }
     const axis = current.axis;
     list.dataset.axis = axis;
-    list.innerHTML = sliceIndices(current)
-      .map((index) => {
-        const visible = isSliceVisible(current, index);
-        const hidden = visible ? "" : " hidden";
-        return `<button type="button" class="hud-slice${hidden}" data-index="${index}" aria-pressed="${visible}">${sliceLabel(axis, index)}</button>`;
-      })
-      .join("");
+    const indices = sliceIndices(current);
+    while (list.childElementCount > indices.length) list.lastElementChild!.remove();
+    while (list.childElementCount < indices.length) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "hud-slice";
+      list.append(btn);
+    }
+    indices.forEach((index, position) => {
+      const btn = list.children[position] as HTMLButtonElement;
+      const visible = isSliceVisible(current, index);
+      const text = sliceLabel(axis, index);
+      btn.dataset.index = String(index);
+      btn.classList.toggle("hidden", !visible);
+      btn.setAttribute("aria-pressed", String(visible));
+      if (btn.textContent !== text) btn.textContent = text;
+    });
   }
 
   function syncSliceButtons(): void {

@@ -65,6 +65,8 @@ let loaded: LoadedSchematic | null = null;
 let viewingId = "";
 let loadGen = 0;
 const blockAssets = loadMcAssets();
+/** Only the first stamp is framed; after that the camera holds still and only the model changes. */
+let framed = false;
 let assetsReady: Awaited<ReturnType<typeof loadMcAssets>> | null = null;
 let hud: ReturnType<typeof mountStampHud> | null = null;
 let slices: ReturnType<typeof mountSlicesPanel> | null = null;
@@ -88,6 +90,7 @@ if (import.meta.env.DEV) {
         minY: box ? box.min.y : null,
         maxY: box ? box.max.y : null,
         volume: loaded ? [loaded.volume.width, loaded.volume.height, loaded.volume.length] : null,
+        camera: [...ctx.camera.position.toArray(), ...ctx.controls.target.toArray()].map((n) => Math.round(n * 100) / 100),
         slices: state
           ? {
               axis: state.axis,
@@ -273,17 +276,14 @@ async function viewStamp(stamp: Stamp): Promise<void> {
   try {
     const initial = assetsReady ?? await blockAssets;
     if (gen !== loadGen) return;
-    disposeSchematic(ctx.scene, loaded);
-    loaded = null;
-    slices?.setVolume(null);
-    refreshBlockGrid();
-    refreshRedstoneLabels();
-    clearHover();
+    // The current build and its layers stay up while the next one loads, then swap in one frame.
     const next = await loadSchematicMesh(stamp.schem, initial.assets, initial.texture);
     if (gen !== loadGen) {
       disposeSchematic(ctx.scene, next);
       return;
     }
+    disposeSchematic(ctx.scene, loaded);
+    clearHover();
     loaded = next;
     if (initial !== assetsReady) refreshAppearance();
     viewingId = stamp.id;
@@ -297,7 +297,9 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     refreshRedstoneLabels();
     if (blockGrid.enabled()) refreshBlockGrid();
     const focus = schematicFocus(next.mesh);
-    camera.setFit(focus.center, focus.extent);
+    if (framed) camera.setSubject(focus.center, focus.extent);
+    else camera.setFit(focus.center, focus.extent);
+    framed = true;
     setStatus("");
     if (import.meta.env.DEV) {
       loadTimings.push({ id: stamp.id, ms: Math.round(performance.now() - started), ...lastLoadPhases });

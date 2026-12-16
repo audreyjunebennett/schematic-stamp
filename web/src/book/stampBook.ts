@@ -119,6 +119,8 @@ export function hydrateCatalog(raw: { categories: string[]; stamps: CatalogEntry
 }
 
 const materialRequests = new Map<string, Promise<void>>();
+/** Stamps whose materials.json and stamp.json have arrived. */
+const materialsLoaded = new Set<string>();
 
 /** Fetch a stamp's materials.json once and fill stamp.materials in place. */
 export function loadMaterials(stamp: Stamp): Promise<void> {
@@ -137,6 +139,7 @@ export function loadMaterials(stamp: Stamp): Promise<void> {
         const circuit = await fetch(stamp.schem.replace(/\.schem$/, ".circuit.json")).then((res) => (res.ok ? res.json() : null)).catch(() => null);
         if (circuit?.ports) data = { ...data, circuit };
         Object.assign(stamp, stampInfo(data));
+        materialsLoaded.add(stamp.id);
       })
       .catch(() => {
         materialRequests.delete(stamp.id);
@@ -240,6 +243,9 @@ const STORE = "schematic-stamp-book";
 export const LIBRARY_COLUMNS = 4;
 /** List view row height in px (thumbnail plus two lines of text), kept in step with .hud-row in styles.css. */
 export const LIST_ROW_HEIGHT = 64;
+
+/** Longest the lists panel keeps the last stamp up while the next one loads (e.g. its schematic fails). */
+const PANEL_WAIT_MS = 2500;
 
 const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
@@ -608,6 +614,11 @@ export function mountStampHud(
     });
   }
 
+  /** The stamp the lists panel shows, which trails the selection while the next one loads. */
+  let shownId = "";
+  let waitedFor = "";
+  let pendingTimer = 0;
+
   function renderMaterials(): void {
     const panel = root.querySelector("#hud-materials") as HTMLElement;
     const stamp = selectedStamp();
@@ -617,15 +628,31 @@ export function mountStampHud(
     const star = root.querySelector("#hud-star") as HTMLButtonElement;
     if (!stamp) {
       panel.hidden = true;
+      shownId = "";
       return;
     }
-    panel.hidden = false;
-    title.textContent = stamp.name;
     if (!materialRequests.has(stamp.id)) {
       void loadMaterials(stamp).then(() => {
         if (state.selectedId === stamp.id) renderMaterials();
       });
     }
+    // Keep the last stamp's lists up until this one has its materials and settings (read from the
+    // schematic as the 3D view swaps), so the panel changes once instead of blinking through each step.
+    const ready = (materialsLoaded.has(stamp.id) && stamp.settings !== undefined) || waitedFor === stamp.id;
+    if (!ready && shownId && shownId !== stamp.id) {
+      panel.classList.add("pending");
+      clearTimeout(pendingTimer);
+      pendingTimer = window.setTimeout(() => {
+        waitedFor = stamp.id;
+        if (state.selectedId === stamp.id) renderMaterials();
+      }, PANEL_WAIT_MS);
+      return;
+    }
+    clearTimeout(pendingTimer);
+    panel.classList.remove("pending");
+    shownId = stamp.id;
+    panel.hidden = false;
+    title.textContent = stamp.name;
     const copies = buildsOf(stamp);
     const total = (stamp.materials || []).reduce((sum, row) => sum + (row.count || 0), 0);
     meta.textContent = stamp.size ? `Size ${stamp.size} · ${total} items` : `${total} items`;

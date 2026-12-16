@@ -14,7 +14,13 @@ const ZOOM_SCALE: [number, number, number, number] = [0.55, 0.8, 1.15, 1.65];
 export type CameraAction = "left" | "right" | "up" | "down" | "in" | "out" | "recenter";
 
 export type CameraHandle = {
+  /** Frame a model: move the camera to the default view of it. */
   setFit: (center: THREE.Vector3, extent: number) => void;
+  /**
+   * Swap the model without moving the camera, so the stage stays put between stamps.
+   * Zoom steps and Recenter follow the new model's size.
+   */
+  setSubject: (center: THREE.Vector3, extent: number) => void;
   recenter: () => void;
   gridOn: () => boolean;
   /** Run a toolbar camera move, as its button or hotkey would. */
@@ -178,16 +184,25 @@ export function mountCameraToolbar(
     if (action === "recenter") recenter();
   }
 
+  /** Remember the model's framing and set zoom limits that never pull the current view. */
+  function setSubject(center: THREE.Vector3, extent: number): void {
+    fitTarget = center.clone();
+    fitRadius = Math.max(4, extent * 1.15);
+    const distance = camera.position.distanceTo(controls.target);
+    controls.minDistance = Math.min(Math.max(1, fitRadius * 0.25), distance);
+    controls.maxDistance = Math.max(fitRadius * 6, distance);
+  }
+
   return {
     setFit(center, extent) {
-      fitTarget = center.clone();
-      fitRadius = Math.max(4, extent * 1.15);
+      setSubject(center, extent);
       controls.minDistance = Math.max(1, fitRadius * 0.25);
       controls.maxDistance = fitRadius * 6;
       controls.target.copy(fitTarget);
       const s = new THREE.Spherical(ZOOM_SCALE[2] * fitRadius, 1.05, 0.7);
       applySpherical(s);
     },
+    setSubject,
     recenter,
     gridOn: () => gridOn,
     act,
