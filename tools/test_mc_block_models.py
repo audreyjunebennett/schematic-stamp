@@ -81,8 +81,12 @@ class McBlockModelTests(unittest.TestCase):
         texes = {quad["tex"] for quad in quads}
         self.assertTrue(quads)
         self.assertNotIn("__missing__", texes)
-        self.assertIn("entity/decorated_pot/decorated_pot_side", texes)
-        self.assertIn("entity/decorated_pot/decorated_pot_base", texes)
+        self.assertIn("entity/decorated_pot/decorated_pot_side@1,0,14,16", texes)
+        self.assertTrue(any(tex.startswith("entity/decorated_pot/decorated_pot_base@") for tex in texes))
+        for tex in texes:
+            self._assert_real_texture(tex)
+        # The lip stands above the block, as in game: 20 pixels tall.
+        self.assertAlmostEqual(max(v[1] for q in quads for v in q["verts"]), 20 / 16, places=5)
 
     def test_chest_uses_entity_texture(self) -> None:
         quads = self.assets.bake_quads(
@@ -120,6 +124,33 @@ class McBlockModelTests(unittest.TestCase):
                 axis, plane = sides[quad["cull"]]
                 for vert in quad["verts"]:
                     self.assertAlmostEqual(vert[axis], plane, places=5, msg=f"{state} {quad['cull']}")
+
+    def test_standing_banner_has_pole_and_dyed_cloth(self) -> None:
+        quads = self.assets.bake_quads("minecraft:red_banner[rotation=0]")
+        texes = {quad["tex"] for quad in quads}
+        self.assertTrue(all(tex.startswith("entity/banner/banner_base@") for tex in texes))
+        for tex in texes:
+            self._assert_real_texture(tex)
+        top = max(v[1] for q in quads for v in q["verts"])
+        self.assertAlmostEqual(top, 44 / 24, places=4)
+        cloth = [q for q in quads if q["tint"] != (1.0, 1.0, 1.0)]
+        self.assertEqual(len(cloth), 6)
+        self.assertGreater(cloth[0]["tint"][0], cloth[0]["tint"][2])
+        # Rotation 0 faces south: the cloth hangs on the pole's south side.
+        self.assertGreater(min(v[2] for q in cloth for v in q["verts"]), 0.5)
+
+    def test_standing_banner_turns_with_rotation(self) -> None:
+        west = self.assets.bake_quads("minecraft:white_banner[rotation=4]")
+        cloth = [q for q in west if q["tint"] != (1.0, 1.0, 1.0)]
+        self.assertLess(max(v[0] for q in cloth for v in q["verts"]), 0.5)
+
+    def test_wall_banner_hangs_from_the_wall_behind_it(self) -> None:
+        quads = self.assets.bake_quads("minecraft:white_wall_banner[facing=north]")
+        zs = [v[2] for q in quads for v in q["verts"]]
+        ys = [v[1] for q in quads for v in q["verts"]]
+        self.assertGreater(min(zs), 0.8)
+        self.assertLess(min(ys), 0.0)
+        self.assertLess(max(ys), 1.0)
 
     def test_uvlock_keeps_culling(self) -> None:
         quads = self.assets.bake_quads("minecraft:oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]")

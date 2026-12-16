@@ -62,19 +62,33 @@ def pack_atlas(
     cols = max(1, int(math.ceil(math.sqrt(n))))
     rows = int(math.ceil(n / cols))
     tiles = [missing_texture() if key == "__missing__" else assets.load_texture(key) for key in unique]
-    cell = max((im.width for im in tiles), default=16)
+    # Each sprite gets a 1px border copying its own edge, so a face's edge never samples the next sprite.
+    size = max((im.width for im in tiles), default=16)
+    cell = size + 2
     atlas = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
     uv_map: dict[str, tuple[float, float, float, float]] = {}
     tw, th = atlas.size
     for i, tex_id in enumerate(unique):
         row, col = divmod(i, cols)
-        x0, y0 = col * cell, row * cell
+        x0, y0 = col * cell + 1, row * cell + 1
         im = tiles[i]
-        if im.size != (cell, cell):
-            im = im.resize((cell, cell), Image.Resampling.NEAREST)
-        atlas.paste(im, (x0, y0))
-        uv_map[tex_id] = (x0 / tw, y0 / th, (x0 + cell) / tw, (y0 + cell) / th)
+        if im.size != (size, size):
+            im = im.resize((size, size), Image.Resampling.NEAREST)
+        atlas.paste(_with_border(im), (x0 - 1, y0 - 1))
+        uv_map[tex_id] = (x0 / tw, y0 / th, (x0 + size) / tw, (y0 + size) / th)
     return atlas, uv_map
+
+
+def _with_border(im: Image.Image) -> Image.Image:
+    """The sprite with its outermost pixels repeated one pixel further out on every side."""
+    w, h = im.size
+    out = Image.new("RGBA", (w + 2, h + 2), (0, 0, 0, 0))
+    out.paste(im, (1, 1))
+    out.paste(im.crop((0, 0, w, 1)), (1, 0))
+    out.paste(im.crop((0, h - 1, w, h)), (1, h + 1))
+    out.paste(out.crop((1, 0, 2, h + 2)), (0, 0))
+    out.paste(out.crop((w, 0, w + 1, h + 2)), (w + 1, 0))
+    return out
 
 
 def _cull_neighbor_ok(
