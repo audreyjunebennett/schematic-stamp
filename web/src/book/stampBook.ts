@@ -2,6 +2,7 @@ import { createCategory, mountImport, reopenAt } from "./importStamps";
 import { ITEM_ICON_DISPLAY, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
 import { makeCollapsible } from "../viewer/collapsible";
+import { icon } from "../icons/icons";
 import type { SettingsRow, StampBlockNote } from "../schem/blockSettings";
 import { createVirtualGrid, type VirtualGrid } from "./virtualGrid";
 import { setupDragToToggle } from "../viewer/dragToToggle";
@@ -445,14 +446,16 @@ export function mountStampHud(
 
   /** Head (back button, place, count, search hint) and, at the top level, the category list. */
   function renderNav(): void {
-    const back = root.querySelector("#hud-back") as HTMLButtonElement;
-    back.hidden = !state.tab;
+    (root.querySelector("#hud-home") as HTMLButtonElement).disabled = !state.tab;
+    (root.querySelector("#hud-crumb-sep") as HTMLElement).hidden = !state.tab;
     (root.querySelector("#hud-library-title") as HTMLElement).textContent = state.tab ? label(state.tab) : "Stamps";
     searchBox().placeholder = state.tab ? `Search ${label(state.tab)}` : "Search all stamps";
     const nav = root.querySelector("#hud-categories") as HTMLElement;
     const q = state.search.trim().toLowerCase();
     (root.querySelector("#hud-library-grid") as HTMLElement).hidden = showingCategories();
-    (root.querySelector("#hud-sort") as HTMLElement).hidden = showingCategories();
+    const sorting = !showingCategories();
+    root.querySelector(".hud-library-tools")!.classList.toggle("has-sort", sorting);
+    (root.querySelector("#hud-sort") as HTMLElement).inert = !sorting;
     if (state.tab) {
       nav.hidden = true;
       return;
@@ -970,7 +973,8 @@ export function mountStampHud(
     <aside class="hud-library" aria-label="Stamps">
       <div class="hud-library-head">
         <div class="hud-nav">
-          <button type="button" class="hud-back" id="hud-back" hidden title="Back to all categories (Backspace)" aria-label="Back to all categories">‹</button>
+          <button type="button" class="hud-home" id="hud-home" title="All categories (Backspace)" aria-label="All categories">${icon("bookOpen", 18)}</button>
+          <span class="hud-crumb-sep" id="hud-crumb-sep" aria-hidden="true" hidden>/</span>
           <h2 id="hud-library-title">Stamps</h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
           <button type="button" class="hud-share-toggle" id="hud-share-toggle" title="Share: pick stamps to download as a pack" aria-pressed="false">Share</button>
@@ -1031,7 +1035,7 @@ export function mountStampHud(
   const fold = (panel: string, head: string, key: string, name: string) =>
     makeCollapsible(root.querySelector(panel) as HTMLElement, root.querySelector(head) as HTMLElement, key, name);
   fold(".hud-library", ".hud-library-head", "library", "stamps");
-  root.querySelector("#hud-back")!.addEventListener("click", () => goBack());
+  root.querySelector("#hud-home")!.addEventListener("click", () => goBack());
   root.querySelector(".hud-layout")!.addEventListener("click", (event) => {
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-layout]");
     if (btn) setLayout(btn.dataset.layout as LibraryLayout);

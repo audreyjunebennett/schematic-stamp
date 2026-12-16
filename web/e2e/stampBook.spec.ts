@@ -41,22 +41,22 @@ test("top level lists categories; push into one and back", async ({ page }) => {
   await page.goto("/");
   const redstoneRow = page.locator('.hud-cat[data-tab="redstone"]');
   await expect(redstoneRow).toBeVisible();
-  await expect(page.locator("#hud-back")).toBeHidden();
+  await expect(page.locator("#hud-home")).toBeDisabled();
   await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", "Search all stamps");
 
   await redstoneRow.click();
-  await expect(page.locator("#hud-back")).toBeVisible();
+  await expect(page.locator("#hud-home")).toBeEnabled();
   await expect(page.locator("#hud-library-title")).toHaveText(/Redstone/i);
   await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", /Search Redstone/i);
   expect(await count(page)).toBe(redstone.length);
   await expect(page.locator("#hud-library-grid .hud-thumb").first()).toBeVisible();
 
-  await page.locator("#hud-back").click();
-  await expect(page.locator("#hud-back")).toBeHidden();
+  await page.locator("#hud-home").click();
+  await expect(page.locator("#hud-home")).toBeDisabled();
   await redstoneRow.click();
   await page.locator("#world").click({ position: { x: 700, y: 450 } });
   await page.keyboard.press("Backspace");
-  await expect(page.locator("#hud-back")).toBeHidden();
+  await expect(page.locator("#hud-home")).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
@@ -174,7 +174,7 @@ test("the 3D view draws the selected stamp", async ({ page }) => {
 
 test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }) => {
   await page.goto("/#/redstone");
-  await expect(page.locator("#hud-back")).toBeVisible();
+  await expect(page.locator("#hud-home")).toBeEnabled();
   await page.locator("#world").click({ position: { x: 700, y: 450 } });
   await page.keyboard.press("/");
   await expect(page.locator("#hud-search")).toBeFocused();
@@ -187,5 +187,5 @@ test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }
   await expect(page.locator(".hud-library")).not.toHaveClass(/collapsed/);
 
   await page.keyboard.press("Backspace");
-  await expect(page.locator("#hud-back")).toBeHidden();
+  await expect(page.locator("#hud-home")).toBeDisabled();
 });
