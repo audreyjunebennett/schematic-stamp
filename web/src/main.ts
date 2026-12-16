@@ -23,7 +23,7 @@ import {
   schematicFocus,
   type LoadedSchematic,
 } from "./viewer/schematicMesh";
-import { voxelHiddenBySlices } from "./viewer/slices";
+import { hiddenSlices, voxelHiddenBySlices } from "./viewer/slices";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
@@ -94,10 +94,8 @@ if (import.meta.env.DEV) {
         slices: state
           ? {
               axis: state.axis,
-              count: (state.axis === "vertical" ? state.vertical : state.horizontal).length,
-              hidden: (state.axis === "vertical" ? state.vertical : state.horizontal)
-                .map((shown, i) => (shown === false ? i : -1))
-                .filter((i) => i >= 0),
+              count: state.layers[state.axis].length,
+              hidden: hiddenSlices(state),
             }
           : null,
         sliceRebuilds,
@@ -343,7 +341,7 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => hud?.back() },
     { group: "Stamps", keys: ["B"], match: ["b"], label: "Show stamps as pictures or a list", run: () => hud?.toggleLayout() },
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Star or unstar the open stamp", run: () => hud?.toggleStar() },
-    { group: "Layers", keys: ["V"], match: ["v"], label: "Switch vertical / horizontal layers", run: () => slices?.toggleAxis() },
+    { group: "Layers", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
     { group: "Layers", keys: ["0"], match: ["0"], label: "Show every layer again", run: () => slices?.showAll() },
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },
     { group: "Panels", keys: ["2"], match: ["2"], label: "Fold or open layers", run: () => foldPanel("#hud-slices") },

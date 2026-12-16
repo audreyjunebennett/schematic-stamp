@@ -1,8 +1,11 @@
 import { makeCollapsible } from "./collapsible";
 import { setupDragToToggle } from "./dragToToggle";
 import {
+  SLICE_AXES,
   createSliceState,
+  hiddenSlices,
   isSliceVisible,
+  nextAxis,
   setSliceVisible,
   sliceIndices,
   sliceLabel,
@@ -10,40 +13,57 @@ import {
   type SliceState,
 } from "./slices";
 
+type Size = { width: number; height: number; length: number };
+
 export type SlicesPanelHandle = {
-  setVolume: (volume: { height: number; length: number } | null) => void;
+  setVolume: (volume: Size | null) => void;
   state: () => SliceState | null;
-  /** Switch between vertical (Y) and horizontal (Z) layers. */
+  /** Switch to the next axis: Y, X, Z. */
   toggleAxis: () => void;
   /** Show every layer again. */
   showAll: () => void;
   dispose: () => void;
 };
 
+const AXIS_TITLES: Record<SliceAxis, string> = {
+  y: "Layers by height, 0 at the bottom (V switches)",
+  x: "Layers east to west (V switches)",
+  z: "Layers front to back (V switches)",
+};
+
+/**
+ * Layers as a grid of numbered squares, one per layer of the chosen axis. Click a square to hide
+ * or show that layer, or drag across squares to paint them all the same way.
+ */
 export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): SlicesPanelHandle {
   let state: SliceState | null = null;
-  let size: { height: number; length: number } | null = null;
+  let size: Size | null = null;
 
   const group = document.createElement("div");
   group.innerHTML = `
     <aside class="hud-slices" id="hud-slices" hidden aria-label="Layers">
-      <h2>Layers</h2>
-      <div class="hud-slice-axis" role="group" aria-label="Slice direction">
-        <button type="button" class="hud-slice-axis-btn active" data-axis="vertical" aria-pressed="true" title="Layers by height (V switches)">Vertical</button>
-        <button type="button" class="hud-slice-axis-btn" data-axis="horizontal" aria-pressed="false" title="Layers front to back (V switches)">Horizontal</button>
-      </div>
+      <h2><span class="hud-slices-title">Layers</span>
+        <span class="hud-slice-axis" role="group" aria-label="Cut layers along">
+          ${SLICE_AXES.map(
+            (axis) =>
+              `<button type="button" class="hud-slice-axis-btn" data-axis="${axis}" aria-pressed="false" title="${AXIS_TITLES[axis]}">${axis.toUpperCase()}</button>`,
+          ).join("")}
+        </span>
+        <button type="button" class="hud-slice-all" id="hud-slice-all" title="Show every layer again">All</button>
+      </h2>
       <div class="hud-slice-scroll">
-        <div class="hud-slice-list" id="hud-slice-list" role="group" aria-label="Slice layers"></div>
+        <div class="hud-slice-list" id="hud-slice-list" role="group" aria-label="Layers to show"></div>
       </div>
     </aside>
   `;
   const panel = group.querySelector<HTMLElement>("#hud-slices")!;
   const list = group.querySelector<HTMLElement>("#hud-slice-list")!;
+  const allButton = group.querySelector<HTMLButtonElement>("#hud-slice-all")!;
   parent.append(panel);
   makeCollapsible(panel, panel.querySelector<HTMLElement>(":scope > h2")!, "slices", "layers");
 
   function syncAxisButtons(): void {
-    const axis = state?.axis ?? "vertical";
+    const axis = state?.axis ?? "y";
     panel.querySelectorAll<HTMLButtonElement>(".hud-slice-axis-btn").forEach((btn) => {
       const active = btn.dataset.axis === axis;
       btn.classList.toggle("active", active);
@@ -51,18 +71,14 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     });
   }
 
-  /**
-   * Relabel the buttons already there and only add or drop the difference, so switching stamps or
-   * axis changes the list in place instead of emptying it and making the column jump.
-   */
+  /** Reuse the squares already there and only add or drop the difference, so the grid changes in place. */
   function renderList(): void {
     const current = state;
     if (!current) {
       list.replaceChildren();
       return;
     }
-    const axis = current.axis;
-    list.dataset.axis = axis;
+    list.dataset.axis = current.axis;
     const indices = sliceIndices(current);
     while (list.childElementCount > indices.length) list.lastElementChild!.remove();
     while (list.childElementCount < indices.length) {
@@ -73,24 +89,23 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     }
     indices.forEach((index, position) => {
       const btn = list.children[position] as HTMLButtonElement;
-      const visible = isSliceVisible(current, index);
-      const text = sliceLabel(axis, index);
       btn.dataset.index = String(index);
-      btn.classList.toggle("hidden", !visible);
-      btn.setAttribute("aria-pressed", String(visible));
-      if (btn.textContent !== text) btn.textContent = text;
+      btn.title = sliceLabel(current.axis, index);
+      btn.setAttribute("aria-label", sliceLabel(current.axis, index));
+      if (btn.textContent !== String(index)) btn.textContent = String(index);
     });
+    syncSliceButtons();
   }
 
   function syncSliceButtons(): void {
     const current = state;
     if (!current) return;
     list.querySelectorAll<HTMLButtonElement>(".hud-slice").forEach((btn) => {
-      const index = Number(btn.dataset.index);
-      const visible = isSliceVisible(current, index);
+      const visible = isSliceVisible(current, Number(btn.dataset.index));
       btn.classList.toggle("hidden", !visible);
       btn.setAttribute("aria-pressed", visible ? "true" : "false");
     });
+    allButton.disabled = hiddenSlices(current).length === 0;
   }
 
   function setAxis(axis: SliceAxis): void {
@@ -107,12 +122,20 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     onChange();
   }
 
+  function showAll(): void {
+    if (!state || !hiddenSlices(state).length) return;
+    state.layers[state.axis] = state.layers[state.axis].map(() => true);
+    syncSliceButtons();
+    onChange();
+  }
+
   panel.querySelectorAll<HTMLButtonElement>(".hud-slice-axis-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const axis = btn.dataset.axis;
-      if (axis === "vertical" || axis === "horizontal") setAxis(axis);
+      const axis = btn.dataset.axis as SliceAxis;
+      if (SLICE_AXES.includes(axis)) setAxis(axis);
     });
   });
+  allButton.addEventListener("click", showAll);
 
   list.addEventListener("click", (event) => {
     const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(".hud-slice");
@@ -122,37 +145,44 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     applyVisible(index, !isSliceVisible(state, index));
   });
 
+  // A drag sets every layer between where it started and the square under the pointer, like
+  // selecting text, so reaching 12 from 7 covers 8 to 11 even when the grid wraps between them.
+  let dragFrom: number | null = null;
+  list.addEventListener("pointerdown", (event) => {
+    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(".hud-slice");
+    dragFrom = btn ? Number(btn.dataset.index) : null;
+  });
   const stopDrag = setupDragToToggle(list, {
     itemSelector: ".hud-slice",
     getKey: (el) => el.dataset.index ?? null,
     getValue: (key) => (state ? isSliceVisible(state, Number(key)) : true),
-    setValue: (key, value) => applyVisible(Number(key), value),
+    setValue: (key, value) => {
+      const to = Number(key);
+      const from = dragFrom ?? to;
+      for (let index = Math.min(from, to); index <= Math.max(from, to); index++) applyVisible(index, value);
+    },
   });
 
   return {
     setVolume(volume) {
       size = volume;
-      if (!volume || volume.height <= 0 || volume.length <= 0) {
+      if (!volume || volume.width <= 0 || volume.height <= 0 || volume.length <= 0) {
         state = null;
         panel.hidden = true;
         renderList();
         return;
       }
-      const axis = state?.axis ?? "vertical";
-      state = createSliceState(volume.height, volume.length, axis);
+      state = createSliceState(volume, state?.axis ?? "y");
       panel.hidden = false;
       syncAxisButtons();
       renderList();
     },
     state: () => state,
     toggleAxis() {
-      if (state) setAxis(state.axis === "vertical" ? "horizontal" : "vertical");
+      if (state) setAxis(nextAxis(state.axis));
     },
     showAll() {
-      if (!state || !size) return;
-      state = createSliceState(size.height, size.length, state.axis);
-      syncSliceButtons();
-      onChange();
+      if (state && size) showAll();
     },
     dispose() {
       stopDrag();

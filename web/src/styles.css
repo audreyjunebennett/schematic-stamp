@@ -321,75 +321,91 @@ body {
   display: none;
 }
 .hud-slices h2 {
+  gap: 0.4rem;
   margin: 0 0 0.45rem;
   font-size: 0.8rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--gold);
 }
+.hud-slices-title { margin-right: auto; }
+/* Y / X / Z: a small segmented switch beside the heading. */
 .hud-slice-axis {
-  display: flex;
-  width: 100%;
+  display: inline-flex;
+  letter-spacing: 0;
+  text-transform: none;
 }
-.hud-slice-axis-btn {
-  flex: 1 1 50%;
-  min-width: 0;
-  padding: 0.4rem 0.5rem;
+.hud-slice-axis-btn,
+.hud-slice-all {
+  min-width: 1.75rem;
+  height: 1.6rem;
+  padding: 0 0.4rem;
   border: 1px solid rgba(var(--fg-rgb), 0.2);
   background: rgba(var(--fg-rgb), 0.06);
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
 }
-.hud-slice-axis-btn:first-child {
-  border-radius: 6px 0 0 6px;
-}
-.hud-slice-axis-btn:last-child {
-  border-radius: 0 6px 6px 0;
-  margin-left: -1px;
-}
-.hud-slice-axis-btn:hover {
+.hud-slice-axis-btn + .hud-slice-axis-btn { margin-left: -1px; }
+.hud-slice-axis-btn:first-child { border-radius: 5px 0 0 5px; }
+.hud-slice-axis-btn:last-child { border-radius: 0 5px 5px 0; }
+.hud-slice-all { border-radius: 5px; font-weight: 500; }
+.hud-slice-axis-btn:hover,
+.hud-slice-all:hover:not(:disabled) {
   background: rgba(var(--fg-rgb), 0.12);
+  color: var(--text);
 }
 .hud-slice-axis-btn.active {
+  position: relative;
   background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--gold);
   color: var(--gold);
   z-index: 1;
 }
+.hud-slice-all:disabled { opacity: 0.4; cursor: default; }
+.collapsed .hud-slice-axis,
+.collapsed .hud-slice-all { display: none; }
 .hud-slice-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  margin-top: 0.5rem;
 }
+/* One numbered square per layer, wrapping into a grid; drag across squares to paint them. */
 .hud-slice-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(1.9rem, 1fr));
+  gap: 0.25rem;
   user-select: none;
   touch-action: none;
 }
 .hud-slice {
-  width: 100%;
-  text-align: left;
-  padding: 0.4rem 0.55rem;
-  border-radius: 6px;
-  border: 1px solid rgba(var(--fg-rgb), 0.2);
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
   background: rgba(var(--accent-rgb), 0.18);
   color: var(--gold);
   font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 .hud-slice:hover {
-  box-shadow: 0 0 0 1px rgba(var(--fg-rgb), 0.22);
+  box-shadow: 0 0 0 1px rgba(var(--fg-rgb), 0.3);
 }
 .hud-slice.hidden {
-  background: rgba(var(--fg-rgb), 0.04);
+  background: transparent;
   border-color: rgba(var(--fg-rgb), 0.14);
+  border-style: dashed;
   color: var(--muted);
-  opacity: 0.62;
-  filter: grayscale(0.4);
+  font-weight: 400;
+  opacity: 0.55;
 }
 
 #camera-root {

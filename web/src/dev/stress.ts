@@ -208,7 +208,7 @@ async function toggle(index: number): Promise<{ snap: Snapshot | null; ms: numbe
   return { snap, ms: Math.round(performance.now() - started) };
 }
 
-async function axis(name: "vertical" | "horizontal"): Promise<Snapshot | null> {
+async function axis(name: "y" | "x" | "z"): Promise<Snapshot | null> {
   const btn = document.querySelector<HTMLButtonElement>(`.hud-slice-axis-btn[data-axis="${name}"]`);
   if (!btn || btn.classList.contains("active")) return debug().snapshot();
   const prev = debug().snapshot().sliceRebuilds;
@@ -222,7 +222,7 @@ async function layers() {
   const timings: number[] = [];
   const start = debug().snapshot();
   if (!start.slices || !start.volume) return { failures: ["no stamp loaded"], timings: [] };
-  await axis("vertical");
+  await axis("y");
   const full = debug().snapshot();
   const height = full.slices!.count;
 
@@ -268,8 +268,8 @@ async function layers() {
   await toggle(mid);
 
   // 4. Horizontal axis: hide every layer -> nothing drawn; show all -> back to full.
-  const horiz = await axis("horizontal");
-  if (!horiz || horiz.slices?.axis !== "horizontal") failures.push("horizontal: axis switch did not apply");
+  const horiz = await axis("z");
+  if (!horiz || horiz.slices?.axis !== "z") failures.push("horizontal: axis switch did not apply");
   const length = debug().snapshot().slices!.count;
   if (sliceButtons().length !== length) failures.push(`horizontal: ${sliceButtons().length} buttons for ${length} layers`);
   for (let z = 0; z < length; z++) timings.push((await toggle(z)).ms);
@@ -280,7 +280,7 @@ async function layers() {
   if (back.vertices !== full.vertices) failures.push(`horizontal: restore gave ${back.vertices}, expected ${full.vertices}`);
 
   // 5. Axis switch back keeps vertical layers all visible.
-  const vert = await axis("vertical");
+  const vert = await axis("y");
   if (vert && vert.vertices !== full.vertices) failures.push(`axis switch back changed vertices ${vert.vertices}`);
 
   return {
