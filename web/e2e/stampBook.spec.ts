@@ -189,3 +189,106 @@ test("hotkeys: / searches, 1 folds stamps, Backspace goes back", async ({ page }
   await page.keyboard.press("Backspace");
   await expect(page.locator("#hud-home")).toBeDisabled();
 });
+
+type Snapshot = { viewingId: string; volume: [number, number, number] | null; slices: { axis: string; count: number; hidden: number[] } };
+const snapshot = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): Snapshot } }).__stampDebug.snapshot());
+
+async function openLoaded(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible();
+}
+
+test("layers: numbered squares per axis; click, drag a range, walk it back, All", async ({ page }) => {
+  const errors = watchErrors(page);
+  const tall = redstone.find((s) => s.id === "redstone-brewing-tower") ?? andGate;
+  await openLoaded(page, `/#/redstone/${tall.id}`);
+  const [width, height, length] = (await snapshot(page)).volume!;
+  const squares = page.locator("#hud-slice-list .hud-slice");
+  const square = (i: number) => page.locator(`#hud-slice-list .hud-slice[data-index="${i}"]`);
+
+  await expect(squares).toHaveCount(height);
+  await expect(square(0)).toHaveText("0");
+  await expect(page.locator("#hud-slice-all")).toBeDisabled();
+
+  await square(0).click();
+  await expect(square(0)).toHaveClass(/hidden/);
+  expect((await snapshot(page)).slices.hidden).toEqual([0]);
+  await page.locator("#hud-slice-all").click();
+  expect((await snapshot(page)).slices.hidden).toEqual([]);
+
+  await page.locator('.hud-slice-axis-btn[data-axis="x"]').click();
+  await expect(squares).toHaveCount(width);
+  await page.locator('.hud-slice-axis-btn[data-axis="z"]').click();
+  await expect(squares).toHaveCount(length);
+  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("v");
+  expect((await snapshot(page)).slices.axis).toBe("y");
+
+  // Drag from the first square to the last, then back to square 1: only 0 and 1 stay hidden.
+  const last = height - 1;
+  expect(last).toBeGreaterThan(1);
+  const centre = async (i: number) => {
+    const box = (await square(i).boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  await page.mouse.move(...(await centre(0)));
+  await page.mouse.down();
+  await page.mouse.move(...(await centre(last)), { steps: 4 });
+  expect((await snapshot(page)).slices.hidden).toEqual(Array.from({ length: height }, (_, i) => i));
+  await page.mouse.move(...(await centre(1)), { steps: 4 });
+  await page.mouse.up();
+  expect((await snapshot(page)).slices.hidden).toEqual([0, 1]);
+  expect(errors).toEqual([]);
+});
+
+test("share: the button in the bottom row picks the stamp on view; Cancel and Esc leave", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const toggle = page.locator("#hud-library-foot #hud-share-toggle");
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-label", "Share stamps");
+  await expect(page.locator(".hud-nav #hud-share-toggle")).toHaveCount(0);
+
+  await toggle.click();
+  await expect(page.locator("#hud-share-bar")).toBeVisible();
+  await expect(page.locator("#hud-library-foot")).toBeHidden();
+  await expect(page.locator("#hud-share-count")).toHaveText("1 picked");
+  const viewed = page.locator(`#hud-library-grid .hud-thumb[data-id="${andGate.id}"]`);
+  await expect(viewed).toHaveClass(/picked/);
+  await expect(viewed).toBeInViewport();
+  await expect(viewed.locator(".face.back img")).toHaveCount(1);
+  await expect(viewed.locator(".lic")).not.toHaveText("");
+  await expect(page.locator("#hud-share-go")).toBeEnabled();
+
+  // Picking another stamp adds to the pack and leaves the 3D view alone.
+  await page.locator("#hud-library-grid .hud-thumb[data-id]:not(.picked)").first().click();
+  await expect(page.locator("#hud-share-count")).toHaveText("2 picked");
+  expect((await snapshot(page)).viewingId).toBe(andGate.id);
+
+  await page.locator("#hud-share-clear").click();
+  await expect(page.locator("#hud-share-bar")).toBeHidden();
+  await expect(page.locator("#hud-library-foot")).toBeVisible();
+  await expect(page.locator(".hud-library")).not.toHaveClass(/sharing/);
+
+  await toggle.click();
+  await expect(page.locator("#hud-share-bar")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#hud-share-bar")).toBeHidden();
+  await expect(page.locator("#hud-library-foot")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a link pasted into an open tab opens that stamp", async ({ page }) => {
+  const errors = watchErrors(page);
+  const other = catalog.stamps.find((s) => s.category !== "redstone")!;
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.evaluate((hash) => (location.hash = hash), `#/${other.category}/${other.id}`);
+  // Stamps outside Redstone have no circuit file; the viewer asks for it and gets a 404.
+  const missingCircuit = /status of 404/;
+  await expect(page.locator("#hud-materials-title")).toHaveText(other.name);
+  await expect.poll(async () => (await snapshot(page)).viewingId, { timeout: 20_000 }).toBe(other.id);
+  await expect(page.locator(`#hud-library-grid .hud-thumb[data-id="${other.id}"]`)).toHaveClass(/selected/);
+  expect(errors.filter((e) => !missingCircuit.test(e))).toEqual([]);
+});

@@ -1152,12 +1152,26 @@ export function mountStampHud(
     if (li) toggleDone(li.dataset.item ? `m:${li.dataset.item}` : `s:${li.dataset.setting}`);
   });
 
-  const hash = location.hash.replace(/^#\/?/, "");
-  if (hash) {
+  const parseHash = (): { tab: string; id: string } | null => {
+    const hash = location.hash.replace(/^#\/?/, "");
+    if (!hash) return null;
     const [tab, id] = hash.split("/");
-    state.tab = tab ? decodeURIComponent(tab) : "";
-    if (id) state.selectedId = decodeURIComponent(id);
+    return { tab: tab ? decodeURIComponent(tab) : "", id: id ? decodeURIComponent(id) : "" };
+  };
+  const opened = parseHash();
+  if (opened) {
+    state.tab = opened.tab;
+    if (opened.id) state.selectedId = opened.id;
   }
+  // A link pasted into an open tab (or typed in the address bar) opens that category and stamp.
+  window.addEventListener("hashchange", () => {
+    const next = parseHash();
+    if (!next) return;
+    if (sharing) setSharing(false);
+    const stamp = next.id ? catalog.stamps.find((item) => item.id === next.id) : undefined;
+    if (next.tab !== state.tab) openCategory(next.tab);
+    if (stamp && stamp.id !== state.selectedId) pickStamp(stamp);
+  });
 
   bindLibraryClicks();
   root.querySelector("#hud-share-toggle")!.addEventListener("click", () => setSharing(!sharing));

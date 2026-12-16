@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   createSliceState,
+  dragRange,
   hiddenSlices,
   isSliceVisible,
   nextAxis,
@@ -56,5 +57,35 @@ describe("slices", () => {
     const state = createSliceState(size(1, 1, 1));
     assert.equal(setSliceVisible(state, 4, false), false);
     assert.equal(setSliceVisible(state, 0, true), false);
+  });
+});
+
+describe("dragRange", () => {
+  const allShown = [true, true, true, true, true, true];
+
+  it("sets every layer between the start and the pointer, even ones the pointer skipped", () => {
+    assert.deepEqual(dragRange(allShown, 1, 4, false), [true, false, false, false, false, true]);
+  });
+
+  it("works the same dragging backwards", () => {
+    assert.deepEqual(dragRange(allShown, 4, 1, false), dragRange(allShown, 1, 4, false));
+  });
+
+  it("puts layers back as they were when the drag walks back over them", () => {
+    const out = dragRange(allShown, 0, 5, false);
+    assert.deepEqual(dragRange(allShown, 0, 2, false), [false, false, false, true, true, true]);
+    assert.notDeepEqual(out, dragRange(allShown, 0, 2, false));
+  });
+
+  it("keeps layers hidden before the drag hidden outside its range", () => {
+    const start = [true, true, true, true, false, true];
+    assert.deepEqual(dragRange(start, 0, 1, false), [false, false, true, true, false, true]);
+    assert.deepEqual(dragRange(start, 3, 5, true), [true, true, true, true, true, true]);
+  });
+
+  it("does not change the starting layers it was given", () => {
+    const start = [true, true, true];
+    dragRange(start, 0, 2, false);
+    assert.deepEqual(start, [true, true, true]);
   });
 });

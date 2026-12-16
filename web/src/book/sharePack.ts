@@ -24,7 +24,7 @@ export function licenceOf(src: string | undefined, sources: Record<string, Sourc
   const kind = source?.kind ?? "unknown";
   const text = LICENCE_LABELS[kind];
   // A named open licence (CC0, CC BY, MIT…) is shown as itself.
-  const named = source?.licence && /^(CC|MIT|GPL|Apache)\b/.test(source.licence) ? source.licence : "";
+  const named = source?.licence && /^(CC0|CC[ -]BY|MIT|GPL|Apache|Unlicense)/i.test(source.licence) ? source.licence : "";
   const title = source ? `${text.long}. ${source.name}${source.licence ? ` (${source.licence})` : ""}` : text.long;
   return { kind, short: named || text.short, tiny: named || text.tiny, title };
 }
