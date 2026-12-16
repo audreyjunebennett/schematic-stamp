@@ -226,5 +226,32 @@ def _opaque_bbox(icon: Image.Image, alpha: int = 16) -> tuple[int, int, int, int
     return min(xs), min(ys), max(xs), max(ys)
 
 
+
+@unittest.skipUnless(DEFAULT_JAR.is_file(), "Minecraft jar not installed")
+class PlacedFromIconTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.assets = MinecraftAssets(DEFAULT_JAR)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.assets.close()
+
+    def _pink_share(self, im: Image.Image) -> float:
+        px = [p for p in im.convert("RGBA").getdata() if p[3] > 0]
+        pink = [p for p in px if p[0] > 200 and p[2] > 200 and p[1] < 60]
+        return len(pink) / max(1, len(px))
+
+    def test_blocks_without_an_item_show_what_they_are_placed_from(self) -> None:
+        from item_icons import render_item_icon
+
+        for block in ("minecraft:carrots", "minecraft:pitcher_crop", "minecraft:cave_vines", "minecraft:redstone_wire", "minecraft:chain"):
+            self.assertLess(self._pink_share(render_item_icon(self.assets, block)), 0.05, block)
+
+    def test_renamed_chain_bakes_its_model(self) -> None:
+        texes = {quad["tex"] for quad in self.assets.bake_quads("minecraft:chain[axis=y,waterlogged=false]")}
+        self.assertNotIn("block/missing", texes)
+        self.assertTrue(texes)
+
 if __name__ == "__main__":
     unittest.main()

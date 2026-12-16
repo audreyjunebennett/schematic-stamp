@@ -21,6 +21,9 @@ import stamp_config
 DEFAULT_JAR = stamp_config.minecraft_jar()
 
 # Minecraft face shading (smooth lighting off) — the distinctive in-game look.
+# Blocks older schematics name by an id the game has since renamed.
+RENAMED_BLOCKS = {"chain": "iron_chain"}
+
 # Dye colours as the game tints banner cloth with them (DyeColor texture diffuse colours).
 DYE_COLORS = {
     name: (int(hexv[0:2], 16) / 255, int(hexv[2:4], 16) / 255, int(hexv[4:6], 16) / 255)
@@ -294,6 +297,7 @@ class MinecraftAssets:
         if ns and ns != "minecraft":
             self._baked_states[state] = []
             return []
+        name = RENAMED_BLOCKS.get(name, name)
         blockstate = self._read_json(f"blockstates/{name}.json")
         applies: list[dict] = []
         if blockstate is None:
