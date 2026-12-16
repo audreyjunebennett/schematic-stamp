@@ -2,6 +2,7 @@ import { makeCollapsible } from "./collapsible";
 import { animateResize } from "./panelMotion";
 import { setupDragToToggle } from "./dragToToggle";
 import {
+  dragRange,
   SLICE_AXES,
   createSliceState,
   hiddenSlices,
@@ -166,8 +167,7 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     setValue: (key, value) => {
       const to = Number(key);
       const from = dragFrom ?? to;
-      const [low, high] = [Math.min(from, to), Math.max(from, to)];
-      dragStart.forEach((before, index) => applyVisible(index, index >= low && index <= high ? value : before));
+      dragRange(dragStart, from, to, value).forEach((visible, index) => applyVisible(index, visible));
     },
   });
 

@@ -52,6 +52,15 @@ export function hiddenSlices(state: SliceState): number[] {
   return state.layers[state.axis].flatMap((shown, index) => (shown ? [] : [index]));
 }
 
+/**
+ * Layer visibility during a drag, like selecting text: layers from `from` to `to` take `value`,
+ * and every other layer goes back to how it was when the drag began, so overshoot can be walked back.
+ */
+export function dragRange(start: readonly boolean[], from: number, to: number, value: boolean): boolean[] {
+  const [low, high] = [Math.min(from, to), Math.max(from, to)];
+  return start.map((before, index) => (index >= low && index <= high ? value : before));
+}
+
 export function voxelHiddenBySlices(state: SliceState, x: number, y: number, z: number): boolean {
   const index = state.axis === "y" ? y : state.axis === "x" ? x : z;
   return state.layers[state.axis][index] === false;
