@@ -399,6 +399,14 @@ body {
 .hud-slice:hover {
   box-shadow: 0 0 0 1px rgba(var(--fg-rgb), 0.3);
 }
+/* Squares added by a switch of axis or stamp grow in as the panel eases to its new height. */
+.hud-slice.entering { animation: hud-slice-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes hud-slice-in {
+  from { opacity: 0; transform: scale(0.6); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-slice.entering { animation: none; }
+}
 .hud-slice.hidden {
   background: transparent;
   border-color: rgba(var(--fg-rgb), 0.14);

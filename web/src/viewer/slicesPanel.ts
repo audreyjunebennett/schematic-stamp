@@ -1,4 +1,5 @@
 import { makeCollapsible } from "./collapsible";
+import { animateResize } from "./panelMotion";
 import { setupDragToToggle } from "./dragToToggle";
 import {
   SLICE_AXES,
@@ -84,7 +85,8 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     while (list.childElementCount < indices.length) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "hud-slice";
+      btn.className = "hud-slice entering";
+      btn.addEventListener("animationend", () => btn.classList.remove("entering"), { once: true });
       list.append(btn);
     }
     indices.forEach((index, position) => {
@@ -110,9 +112,11 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
 
   function setAxis(axis: SliceAxis): void {
     if (!state || state.axis === axis) return;
+    const from = panel.getBoundingClientRect().height;
     state.axis = axis;
     syncAxisButtons();
     renderList();
+    animateResize(panel, from);
     onChange();
   }
 
@@ -145,12 +149,15 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     applyVisible(index, !isSliceVisible(state, index));
   });
 
-  // A drag sets every layer between where it started and the square under the pointer, like
-  // selecting text, so reaching 12 from 7 covers 8 to 11 even when the grid wraps between them.
+  // A drag works like selecting text: layers between where it started and the square under the
+  // pointer take the drag's setting, and the rest go back to how they were when it began. So
+  // reaching 12 from 7 covers 8 to 11 even where the grid wraps, and walking back undoes overshoot.
   let dragFrom: number | null = null;
+  let dragStart: boolean[] = [];
   list.addEventListener("pointerdown", (event) => {
     const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(".hud-slice");
-    dragFrom = btn ? Number(btn.dataset.index) : null;
+    dragFrom = btn && state ? Number(btn.dataset.index) : null;
+    dragStart = state ? [...state.layers[state.axis]] : [];
   });
   const stopDrag = setupDragToToggle(list, {
     itemSelector: ".hud-slice",
@@ -159,7 +166,8 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
     setValue: (key, value) => {
       const to = Number(key);
       const from = dragFrom ?? to;
-      for (let index = Math.min(from, to); index <= Math.max(from, to); index++) applyVisible(index, value);
+      const [low, high] = [Math.min(from, to), Math.max(from, to)];
+      dragStart.forEach((before, index) => applyVisible(index, index >= low && index <= high ? value : before));
     },
   });
 
@@ -172,10 +180,12 @@ export function mountSlicesPanel(parent: HTMLElement, onChange: () => void): Sli
         renderList();
         return;
       }
+      const from = panel.hidden ? null : panel.getBoundingClientRect().height;
       state = createSliceState(volume, state?.axis ?? "y");
       panel.hidden = false;
       syncAxisButtons();
       renderList();
+      if (from !== null) animateResize(panel, from);
     },
     state: () => state,
     toggleAxis() {
