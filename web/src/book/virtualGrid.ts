@@ -94,7 +94,14 @@ export function createVirtualGrid(
   }
 
   scroller.addEventListener("scroll", schedule, { passive: true });
-  new ResizeObserver(() => render(true)).observe(scroller);
+  // A new width changes the tile size, so every tile is redrawn. A new height (a panel easing open
+  // below) only changes which rows are near the view: keep the tiles, so they never restart or flash.
+  let width = -1;
+  new ResizeObserver(() => {
+    const next = scroller.clientWidth;
+    render(next !== width);
+    width = next;
+  }).observe(scroller);
 
   return {
     setItems(next) {

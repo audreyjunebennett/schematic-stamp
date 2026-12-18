@@ -156,9 +156,6 @@ body {
   overflow: hidden;
   background: var(--thumb-bg);
   cursor: pointer;
-  /* Skip layout/paint for the thousands of off-screen thumbnails. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 80px;
 }
 .hud-thumb img {
   width: 100%;
@@ -778,7 +775,6 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   text-align: left;
   color: var(--text);
   font: inherit;
-  contain-intrinsic-size: auto 60px;
 }
 .hud-library-grid.as-list .hud-row img {
   flex: 0 0 52px;

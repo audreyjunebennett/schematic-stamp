@@ -251,10 +251,33 @@ test("share: the button in the bottom row picks the stamp on view; Cancel and Es
   await expect(toggle).toHaveAttribute("aria-label", "Share stamps");
   await expect(page.locator(".hud-nav #hud-share-toggle")).toHaveCount(0);
 
+  // The bar easing open must not redraw the cards every frame: that restarts their turn and flashes them.
+  await page.evaluate(() => {
+    const w = window as unknown as { __redraws: number; __widths: Set<string> };
+    w.__redraws = 0;
+    w.__widths = new Set();
+    const grid = document.querySelector("#hud-library-grid")!;
+    new MutationObserver((list) => {
+      if (list.some((m) => m.removedNodes.length > 4)) w.__redraws++;
+    }).observe(grid, { childList: true });
+    const t0 = performance.now();
+    const tick = () => {
+      w.__widths.add(getComputedStyle(grid).gridTemplateColumns.split(" ")[0]);
+      if (performance.now() - t0 < 700) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
   await toggle.click();
   await expect(page.locator("#hud-share-bar")).toBeVisible();
   await expect(page.locator("#hud-library-foot")).toBeHidden();
   await expect(page.locator("#hud-share-count")).toHaveText("1 picked");
+  await page.waitForTimeout(800);
+  const opening = await page.evaluate(() => {
+    const w = window as unknown as { __redraws: number; __widths: Set<string> };
+    return { redraws: w.__redraws, widths: [...w.__widths].map((px) => Math.round(parseFloat(px))) };
+  });
+  expect(opening.redraws).toBeLessThanOrEqual(1);
+  expect(new Set(opening.widths).size, `card widths while opening: ${opening.widths}`).toBe(1);
   const viewed = page.locator(`#hud-library-grid .hud-thumb[data-id="${andGate.id}"]`);
   await expect(viewed).toHaveClass(/picked/);
   await expect(viewed).toBeInViewport();
