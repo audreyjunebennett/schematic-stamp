@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { filterStamps, groupMaterials, hydrateCatalog, label, nextLibraryIndex, stackSize, stackText } from "./stampBook";
+import { factsHtml, filterStamps, groupMaterials, hydrateCatalog, label, nextLibraryIndex, stackSize, stackText } from "./stampBook";
 import { rowWindow } from "./virtualGrid";
 
 describe("stampHud", () => {
@@ -40,6 +40,37 @@ describe("stampHud", () => {
     assert.deepEqual(ids("redstone", ""), ["silver-brewer", "clock"]);
     assert.deepEqual(ids("", "boats"), ["silver-sloop"]);
     assert.deepEqual(ids("favorites", "silver", ["silver-sloop", "clock"]), ["silver-sloop"]);
+  });
+
+  it("finds clocks by their facts and draws the facts as a table", () => {
+    const { stamps } = hydrateCatalog({
+      categories: ["redstone"],
+      stamps: [
+        { id: "bulb", category: "redstone", name: "Bulb clock", facts: [["Noise", "Loud: clicks"]] },
+        { id: "torch", category: "redstone", name: "Torch clock", facts: [["Noise", "Silent"]] },
+      ],
+    });
+    assert.deepEqual(filterStamps(stamps, "redstone", "silent", []).map((s) => s.id), ["torch"]);
+    assert.equal(factsHtml(stamps[0]), "<dt>Noise</dt><dd>Loud: clicks</dd>");
+    assert.equal(factsHtml({}), "");
+  });
+
+  it("filters a collection by its members, and any place by the blocks chosen", () => {
+    const { stamps } = hydrateCatalog({
+      categories: ["redstone", "boats"],
+      stamps: [
+        { id: "silver-brewer", category: "redstone", name: "Silver Brewer" },
+        { id: "silver-sloop", category: "boats", name: "Silver Sloop" },
+        { id: "clock", category: "redstone", name: "Clock" },
+      ],
+    });
+    const ids = (tab: string, q: string, options = {}) => filterStamps(stamps, tab, q, [], options).map((s) => s.id);
+    assert.deepEqual(ids("c:mine", "", { members: ["clock", "silver-sloop"] }), ["silver-sloop", "clock"], "any category, in library order");
+    assert.deepEqual(ids("c:mine", "silver", { members: ["clock", "silver-sloop"] }), ["silver-sloop"]);
+    assert.deepEqual(ids("c:gone", ""), [], "a collection with no members shows nothing");
+    assert.deepEqual(ids("", "", { withBlocks: new Set(["clock", "silver-sloop"]) }), ["silver-sloop", "clock"]);
+    assert.deepEqual(ids("redstone", "", { withBlocks: new Set(["clock", "silver-sloop"]) }), ["clock"]);
+    assert.deepEqual(ids("redstone", "", { withBlocks: null }), ["silver-brewer", "clock"], "null is no block filter");
   });
 
   it("counts stacks by how far each item stacks", () => {

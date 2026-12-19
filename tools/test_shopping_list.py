@@ -156,5 +156,31 @@ class ListViewDetailTests(unittest.TestCase):
             cells[x + z * width + y * width * length] = 1
         self.assertEqual(build_footprint(width, height, length, cells, palette), (3, 2, 2))
 
+    def test_facts_only_in_the_web_index(self) -> None:
+        from shopping_list import slim_record, stamp_facts
+        with tempfile.TemporaryDirectory() as raw:
+            stamp = Path(raw)
+            (stamp / "stamp.json").write_text(json.dumps({"facts": [["Speed", "Fast"], ["bad"], ["Noise", "Silent"]]}), encoding="utf-8")
+            facts = stamp_facts(stamp)
+        self.assertEqual(facts, [["Speed", "Fast"], ["Noise", "Silent"]])
+        record = {"id": "x", "category": "redstone", "name": "X", "size": "1×1×1", "facts": facts}
+        self.assertNotIn("facts", slim_record(record))
+        self.assertEqual(slim_record(record, details=True)["facts"], facts)
+
+    def test_blocks_index_follows_catalog_order(self) -> None:
+        from shopping_list import write_blocks_json
+        stamps = [
+            {"id": "a", "materials": [{"id": "minecraft:glass", "name": "Glass", "count": 2},
+                                      {"id": "minecraft:oak_planks", "name": "Oak Planks", "count": 9}]},
+            {"id": "b", "materials": []},
+            {"id": "c", "materials": [{"id": "minecraft:oak_planks", "name": "Oak Planks", "count": 1}]},
+        ]
+        with tempfile.TemporaryDirectory() as raw:
+            out = Path(raw) / "blocks.json"
+            write_blocks_json(out, stamps)
+            data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["blocks"], [["minecraft:oak_planks", "Oak Planks"], ["minecraft:glass", "Glass"]])
+        self.assertEqual(data["uses"], [[0, 1], [], [0]])
+
 if __name__ == "__main__":
     unittest.main()

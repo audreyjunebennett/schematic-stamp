@@ -48,6 +48,7 @@ web/node_modules/
 web/dist/
 web/public/mc-assets/
 web/public/catalog.json
+web/public/blocks.json
 
 # mod jars (keep gradle wrapper jar)
 

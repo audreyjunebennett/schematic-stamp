@@ -42,7 +42,7 @@ test("top level lists categories; push into one and back", async ({ page }) => {
   const redstoneRow = page.locator('.hud-cat[data-tab="redstone"]');
   await expect(redstoneRow).toBeVisible();
   await expect(page.locator("#hud-home")).toBeDisabled();
-  await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", "Search all stamps");
+  await expect(page.locator("#hud-search")).toHaveAttribute("placeholder", "Search stamps or blocks");
 
   await redstoneRow.click();
   await expect(page.locator("#hud-home")).toBeEnabled();
@@ -314,4 +314,115 @@ test("a link pasted into an open tab opens that stamp", async ({ page }) => {
   await expect.poll(async () => (await snapshot(page)).viewingId, { timeout: 20_000 }).toBe(other.id);
   await expect(page.locator(`#hud-library-grid .hud-thumb[data-id="${other.id}"]`)).toHaveClass(/selected/);
   expect(errors.filter((e) => !missingCircuit.test(e))).toEqual([]);
+});
+
+test("block search: suggestions under the search box filter by block; chips come off", async ({ page }) => {
+  test.skip(!fs.existsSync(path.join(web, "public/blocks.json")), "No blocks.json: run npm run generate-guides");
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const all = await count(page);
+  await page.locator("#hud-search").fill("observ");
+  const suggestion = page.locator('#hud-block-filter [data-block="minecraft:observer"]');
+  // The block index (a few MB) loads on the first search; a cold dev server takes a moment.
+  await expect(suggestion).toBeVisible({ timeout: 20_000 });
+  const expected = Number(await suggestion.locator("small").innerText());
+  await suggestion.click();
+  await expect(page.locator("#hud-search")).toHaveValue("");
+  await expect(page.locator('#hud-block-filter [data-unblock="minecraft:observer"]')).toBeVisible();
+  await expect(page.locator("#hud-library-count")).toHaveText(`${expected} found`);
+  expect(expected).toBeGreaterThan(0);
+  expect(expected).toBeLessThan(all);
+
+  // The filter stays when the page is opened again.
+  await page.reload();
+  await expect(page.locator('#hud-block-filter [data-unblock="minecraft:observer"]')).toBeVisible();
+  await expect(page.locator("#hud-library-count")).toHaveText(`${expected} found`);
+
+  await page.locator('#hud-block-filter [data-unblock="minecraft:observer"]').click();
+  await expect(page.locator("#hud-block-filter")).toBeHidden();
+  expect(await count(page)).toBe(all);
+  expect(errors).toEqual([]);
+});
+
+test("collections: C puts the open stamp in a new one; it opens from the list; rename and delete", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("c");
+  const menu = page.locator(".collect-menu");
+  await expect(menu).toBeVisible();
+  await menu.locator(".collect-new input").fill("Gates to try");
+  await menu.locator(".collect-new input").press("Enter");
+  await expect(menu.locator('[data-col="gates-to-try"]')).toBeChecked();
+  await menu.locator(".collect-new input").fill("gates TO try");
+  await menu.locator(".collect-new input").press("Enter");
+  await expect(menu.locator(".collect-error")).toHaveText("You already have one called that");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator("#hud-collect")).toHaveClass(/active/);
+  await expect(page.locator("#hud-in-collections")).toContainText("Gates to try");
+
+  await page.locator("#hud-home").click();
+  const row = page.locator('.hud-cat[data-tab="c:gates-to-try"]');
+  await expect(row).toContainText("1");
+  await row.click();
+  await expect(page.locator("#hud-library-title")).toHaveText("Gates to try");
+  await expect(page.locator("#hud-library-grid .hud-thumb")).toHaveCount(1);
+
+  await page.locator("[data-col-rename]").click();
+  await page.locator("#hud-place-tools input").fill("Logic gates");
+  await page.locator("#hud-place-tools input").press("Enter");
+  await expect(page.locator("#hud-library-title")).toHaveText("Logic gates");
+
+  await page.reload();
+  await expect(page.locator("#hud-library-title")).toHaveText("Logic gates");
+  await page.locator("[data-col-delete]").click();
+  await page.locator("[data-col-delete-yes]").click();
+  await expect(page.locator("#hud-home")).toBeDisabled();
+  await expect(page.locator('.hud-cat[data-tab^="c:"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it in 3D, Esc goes back", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator("#world").click({ position: { x: 700, y: 450 } });
+  await page.keyboard.press("o");
+  const book = page.locator(".book-view");
+  await expect(book).toBeVisible();
+  await expect(book.locator(".book-place")).toHaveValue("redstone");
+  await expect(book.locator(".book-tile.focus")).toHaveAttribute("title", andGate.name);
+  await expect(book.locator(".book-facing h2")).toHaveText(andGate.name);
+  await expect(book.locator(".book-page-no")).toContainText(`${redstone.length} stamps`);
+
+  // The camera keys wait while the book is open: D moves nothing, arrows move the focus.
+  const before = await book.locator(".book-tile.focus").getAttribute("data-index");
+  await page.keyboard.press("ArrowRight");
+  const after = await book.locator(".book-tile.focus").getAttribute("data-index");
+  expect(Number(after)).toBe(Number(before) + 1);
+  const next = await book.locator(".book-facing h2").innerText();
+  expect(next).not.toBe(andGate.name);
+
+  const perPage = await book.locator(".book-grid > [data-index]").count();
+  if (redstone.length > perPage) {
+    await page.keyboard.press("PageDown");
+    await expect(book.locator(".book-page-no")).toContainText("Page 2");
+    await page.keyboard.press("PageUp");
+    await expect(book.locator(".book-page-no")).toContainText("Page 1");
+  }
+
+  await page.keyboard.press("b");
+  await expect(book.locator(".book-grid")).toHaveClass(/as-list/);
+  await page.keyboard.press("b");
+
+  await page.keyboard.press("Enter");
+  await expect(book).toHaveCount(0);
+  await expect.poll(async () => (await snapshot(page)).viewingId).not.toBe(andGate.id);
+  await expect(page.locator("#hud-materials-title")).toHaveText(next);
+
+  await page.keyboard.press("o");
+  await expect(book).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(book).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
