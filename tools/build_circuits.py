@@ -192,22 +192,28 @@ def structure(layers: list[list[str]], palette: dict) -> nbtlib.File:
     }, root_name="")
 
 
-with tempfile.TemporaryDirectory() as tmp:
-    for c in CIRCUITS:
-        palette = {**COMMON, **c.get("palette", {})}
-        src = Path(tmp) / f"{c['id']}.nbt"
-        structure(c["layers"], palette).save(src, gzipped=True)
-        root, _ = convert(src)
-        root["Metadata"]["Name"] = nbtlib.String(c["name"])
-        root["Metadata"]["Author"] = nbtlib.String("Buildprint")
-        out = LIB / c["id"]
-        save_stamp(root, out, c["id"], "redstone", DEFAULT_JAR, name=c["name"],
-                   description=c["desc"] + " Built from the classic design; not yet checked in game.",
-                   author="Buildprint", source=c["source"])
-        stamp_path = out / "stamp.json"
-        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
-        stamp.update({"tags": ["redstone", "circuit", *c["tags"]], "nickname": c["nickname"]})
-        stamp_path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
-        generated(out, "materials.json", create=True).write_text(
-            json.dumps({"items": materials_for_schem(out / "schematic.schem", DEFAULT_JAR, roles=True)}, indent=2)
-            + "\n", encoding="utf-8")
+def build_one(c: dict, tmp: Path, note: str = " Built from the classic design; not yet checked in game.") -> Path:
+    """Write one circuit as a library stamp in library/redstone, with its tags, nickname and materials."""
+    palette = {**COMMON, **c.get("palette", {})}
+    src = tmp / f"{c['id']}.nbt"
+    structure(c["layers"], palette).save(src, gzipped=True)
+    root, _ = convert(src)
+    root["Metadata"]["Name"] = nbtlib.String(c["name"])
+    root["Metadata"]["Author"] = nbtlib.String("Buildprint")
+    out = LIB / c["id"]
+    save_stamp(root, out, c["id"], "redstone", DEFAULT_JAR, name=c["name"],
+               description=c["desc"] + note, author="Buildprint", source=c["source"])
+    stamp_path = out / "stamp.json"
+    stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+    stamp.update({"tags": ["redstone", "circuit", *c["tags"]], "nickname": c["nickname"]})
+    stamp_path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
+    generated(out, "materials.json", create=True).write_text(
+        json.dumps({"items": materials_for_schem(out / "schematic.schem", DEFAULT_JAR, roles=True)}, indent=2)
+        + "\n", encoding="utf-8")
+    return out
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        for circuit in CIRCUITS:
+            build_one(circuit, Path(tmp))

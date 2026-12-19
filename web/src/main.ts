@@ -341,6 +341,8 @@ function mountShortcutsAndExtras(): void {
     { group: "Stamps", keys: ["Backspace"], match: ["Backspace"], label: "Back to all categories", run: () => hud?.back() },
     { group: "Stamps", keys: ["B"], match: ["b"], label: "Show stamps as pictures or a list", run: () => hud?.toggleLayout() },
     { group: "Stamps", keys: ["F"], match: ["f"], label: "Star or unstar the open stamp", run: () => hud?.toggleStar() },
+    { group: "Stamps", keys: ["C"], match: ["c"], label: "Put the open stamp in a collection", run: () => hud?.toggleCollections() },
+    { group: "Stamps", keys: ["O"], match: ["o"], label: "Browse full screen, a page at a time", run: () => hud?.openBook() },
     { group: "Layers", keys: ["V"], match: ["v"], label: "Switch layers between Y, X and Z", run: () => slices?.toggleAxis() },
     { group: "Layers", keys: ["0"], match: ["0"], label: "Show every layer again", run: () => slices?.showAll() },
     { group: "Panels", keys: ["1"], match: ["1"], label: "Fold or open stamps", run: () => foldPanel(".hud-library") },

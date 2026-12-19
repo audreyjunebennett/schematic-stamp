@@ -109,6 +109,16 @@ def stamp_summary(stamp_dir: Path) -> str:
     return " · ".join(parts)
 
 
+def stamp_facts(stamp_dir: Path) -> list[list[str]]:
+    """Short [label, text] rows from stamp.json "facts" (a clock's speed, lag and noise), for the viewer."""
+    try:
+        data = json.loads((stamp_dir / "stamp.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = data.get("facts") or []
+    return [[str(row[0]), str(row[1])] for row in rows if isinstance(row, list) and len(row) == 2]
+
+
 def stamp_materials(stamp_dir: Path, jar: Path) -> list[dict[str, object]]:
     materials_path = generated(stamp_dir, "materials.json")
     if materials_path.is_file():
@@ -280,6 +290,8 @@ def slim_record(record: dict, details: bool = False) -> dict:
         slim["added"] = record["added"]
     if details and record.get("summary"):
         slim["summary"] = record["summary"]
+    if details and record.get("facts"):
+        slim["facts"] = record["facts"]
     return slim
 
 
@@ -342,6 +354,29 @@ def write_catalog_json(
     out_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+def write_blocks_json(out_path: Path, stamps: list[dict]) -> None:
+    """Block search index for the viewer, loaded the first time someone searches by block.
+
+    "blocks" lists each block once as [id, name]; "uses" holds one row per stamp, in catalog.json order,
+    of indexes into "blocks", most used first. Indexes keep it small: 21k stamps fit in about a megabyte.
+    """
+    index: dict[str, int] = {}
+    blocks: list[list[str]] = []
+    uses: list[list[int]] = []
+    for record in stamps:
+        row: list[int] = []
+        for material in sorted(record.get("materials") or [], key=lambda m: -int(m["count"])):
+            block_id = str(material.get("id") or material["name"])
+            if block_id not in index:
+                index[block_id] = len(blocks)
+                blocks.append([block_id, str(material["name"])])
+            if index[block_id] not in row:
+                row.append(index[block_id])
+        uses.append(row)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps({"blocks": blocks, "uses": uses}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 def web_stamp_record(record: dict) -> dict:
     category = str(record["category"])
     stamp_id = str(record["id"])
@@ -366,6 +401,7 @@ def stamp_record(guides_dir: Path, category: str, stamp_dir: Path, jar: Path) ->
         "name": stamp_name(stamp_dir),
         "tags": stamp_tags(stamp_dir),
         "summary": stamp_summary(stamp_dir),
+        "facts": stamp_facts(stamp_dir),
         "size": f"{width}×{height}×{length}",
         "previews": [preview_href(guides_dir, stamp_dir, index) for index in range(PREVIEW_COUNT)],
         "schem": Path(os.path.relpath(stamp_dir / "schematic.schem", start=guides_dir)).as_posix(),
@@ -426,7 +462,7 @@ def main() -> None:
     categories = library_categories(args.library) if args.all else [args.category]
     summary: list[tuple[str, int]] = []
     records: list[dict] = []
-    with StampCache("guide-records", version=3) as cache:
+    with StampCache("guide-records", version=4) as cache:
         for category in categories:
             category_records = process_category(args.library, guides_dir, category, args.jar, cache)
             if category_records:
@@ -443,6 +479,7 @@ def main() -> None:
         write_lists_html(guides_dir / "lists.html", summary)
         sources, stamp_source = stamp_sources(args.library, records)
         write_catalog_json(WEB_CATALOG, category_names, records, sources, stamp_source)
+        write_blocks_json(WEB_CATALOG.with_name("blocks.json"), records)
     print(f"Done: {len(records)} stamps. Open {guides_dir / 'index.html'}")
 
 
