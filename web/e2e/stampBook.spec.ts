@@ -114,7 +114,7 @@ test("builds multiply counts; ticks persist and clear", async ({ page }) => {
   await expect(page.locator("#hud-materials-list li").first()).toHaveClass(/done/);
   await expect(tools).toContainText(`1 of ${rows} gathered`);
 
-  await page.reload();
+  await reload(page);
   await page.locator('[data-list="shopping"]').click();
   await expect(copies).toHaveText("2");
   await expect(page.locator("#hud-materials-list li").first()).toHaveClass(/done/);
@@ -254,7 +254,7 @@ test("library: the slider sizes pictures and the list apart, and is kept on relo
   expect(await width(picture)).toBe(120);
   await expect(tile).toBeInViewport();
 
-  await page.reload();
+  await reload(page);
   await expect(slider).toHaveValue("4");
   await expect.poll(() => width(picture)).toBe(120);
   await page.locator('[data-layout="grid"]').click();
@@ -313,7 +313,7 @@ test("the 3D view draws the selected stamp", async ({ page }) => {
   const other = redstone.find((s) => s.id === "redstone-brewer-chest") ?? redstone.find((s) => s.id !== andGate.id)!;
   const view = async (id: string) => {
     await page.goto(`/#/redstone/${id}`);
-    await page.reload();
+    await reload(page);
     await expect(page.locator("#hud-materials-title")).toHaveText(catalog.stamps.find((s) => s.id === id)!.name);
     await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
     await page.waitForTimeout(500);
@@ -370,6 +370,12 @@ async function openLoaded(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await expect(page.locator("#status:not([data-busy])")).toHaveText("", { timeout: 20_000 });
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
+}
+
+/** Reloads and waits for the stamps panel, so the checks after it don't spend their own time on the page load. */
+async function reload(page: Page): Promise<void> {
+  await page.reload();
+  await expect(page.locator("#hud-library-title")).toBeAttached({ timeout: 20_000 });
 }
 
 test("layers: numbered squares per axis; click, drag a range, walk it back, All", async ({ page }) => {
@@ -453,7 +459,7 @@ test("visibility: hidden blocks and layers stay hidden in the next stamp, and re
 
   await torch.click();
   await expect(torch).toHaveClass(/off/);
-  await page.reload();
+  await reload(page);
   await expect(torch).toBeVisible({ timeout: 20_000 });
   await expect(torch).not.toHaveClass(/off/);
   expect((await snapshot(page)).vertices).toBe(full.vertices);
@@ -506,7 +512,7 @@ test("visibility: the gallery shows the blocks alone in even columns, hides them
 
   await list.locator("li").first().click();
   await expect(list.locator("li").first()).toHaveClass(/off/);
-  await page.reload();
+  await reload(page);
   await expect(list).toHaveClass(/gallery/);
   await expect(list.locator("li").first()).toBeVisible({ timeout: 20_000 });
   await page.locator('#hud-visibility [data-blocks-layout="list"]').click();
@@ -525,7 +531,7 @@ test("rulers: G or the button draws them around the build, and they stay on afte
   await expect(button).toHaveAttribute("aria-pressed", "true");
   expect(await on()).toBe(true);
   expect((await page.locator("#world canvas").screenshot()).equals(without)).toBe(false);
-  await page.reload();
+  await reload(page);
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await button.click();
   expect(await on()).toBe(false);
@@ -586,7 +592,7 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   await page.evaluate((id) => (location.hash = `#/redstone/${id}`), next.id);
   await expect.poll(async () => (await snapshot(page)).viewingId).toBe(next.id);
   expect(await swaps()).toEqual(["minecraft:cyan_concrete"]);
-  await page.reload();
+  await reload(page);
   await expect(cyan).toContainText("was ", { timeout: 20_000 });
 
   // Saving is answered here, so the test leaves the library alone.
@@ -695,7 +701,7 @@ test("design: save a palette, use it on another block, replace it, delete it and
   await expect(page.locator('[data-palette][aria-pressed="true"]')).toHaveCount(1);
 
   // It is still there after a reload, for the other blocks too, in the amounts saved.
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
   await page.locator('[data-list="design"]').click();
   await own.click();
@@ -758,7 +764,7 @@ test("button names: icons alone at first; M or the box in the shortcuts window s
   await expect(page.getByRole("button", { name: "Pictures" })).toBeVisible();
   await page.keyboard.press("m");
   await shown(true);
-  await page.reload();
+  await reload(page);
   await shown(true);
   await page.locator('[data-extra="help"]').click();
   const box = page.locator("#show-names");
@@ -849,7 +855,7 @@ test("design: a color gradient, and deleting a ready-made palette and bringing i
   await expect(ocean).toHaveCount(1);
   await ocean.hover();
   await page.locator('[data-forget="color-ocean"]').click();
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
   await page.locator('[data-list="design"]').click();
   await page.locator('[data-group="colors"]').click();
@@ -873,7 +879,7 @@ test("save as: says what to say in the game, until another stamp is opened", asy
   await page.locator("#hud-save-new").click();
   await page.locator(".save-form button[type=submit]").click();
   await expect(note).toHaveText("Also in your game. Say “show me rocky gate”.", { timeout: 20_000 });
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
   await expect(note).toBeHidden();
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
@@ -1040,9 +1046,9 @@ test("block search: suggestions under the search box filter by block; chips come
   expect(expected).toBeLessThan(all);
 
   // The filter stays when the page is opened again.
-  await page.reload();
+  await reload(page);
   await expect(page.locator('#hud-block-filter [data-unblock="minecraft:observer"]')).toBeVisible();
-  await expect(page.locator("#hud-library-count")).toHaveText(`${expected} found`);
+  await expect(page.locator("#hud-library-count")).toHaveText(`${expected} found`, { timeout: 20_000 });
 
   await page.locator('#hud-block-filter [data-unblock="minecraft:observer"]').click();
   await expect(page.locator("#hud-block-filter")).toBeHidden();
@@ -1080,7 +1086,7 @@ test("collections: C puts the open stamp in a new one; it opens from the list; r
   await page.locator("#hud-place-tools input").press("Enter");
   await expect(page.locator("#hud-library-title")).toHaveText("Logic gates");
 
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#hud-library-title")).toHaveText("Logic gates");
   await page.locator("[data-col-delete]").click();
   await page.locator("[data-col-delete-yes]").click();
@@ -1170,7 +1176,7 @@ test("book: scrolls through a whole category, and both the pictures and the deta
 
   // Both sizes are kept for the next visit.
   const sized = await tile();
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("o");
   await page.keyboard.press("Home");
@@ -1224,7 +1230,7 @@ test("book: takes photos of the stamps shown, counts along, and shows them as th
   photographed = true;
   status = { state: "done", ready: true };
   await expect(book.locator("[data-photo]")).toBeVisible({ timeout: 8000 });
-  await page.reload();
+  await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("o");
   await expect(book.locator(".book-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=8$/);
@@ -1308,7 +1314,7 @@ test("pretty: the P key or its button changes the light, survives a reload, and 
   await expect(button).toHaveAttribute("aria-pressed", "false");
   expect(await picture()).toBe(plain);
   await button.click();
-  await page.reload();
+  await reload(page);
   await expect(button).toHaveAttribute("aria-pressed", "true");
   expect(errors).toEqual([]);
 });
