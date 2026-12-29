@@ -3,6 +3,7 @@
  * Same names and storage shape as the character editor's theme.
  */
 import * as THREE from "three";
+import { setPrettyDim } from "./prettyLight";
 
 export type Theme = "bright" | "dark";
 
@@ -41,6 +42,7 @@ function paintScene(): void {
   if (!sceneTarget) return;
   const colors = SCENE[current];
   sceneTarget.scene.background = new THREE.Color(colors.background);
+  setPrettyDim(current === "dark");
   const material = sceneTarget.ground.material as THREE.MeshStandardMaterial;
   material.color.setHex(colors.ground);
 }

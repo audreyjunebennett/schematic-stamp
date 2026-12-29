@@ -30,8 +30,7 @@ export type CameraHandle = {
   act: (action: CameraAction) => void;
   toggleRulers: () => void;
   toggleNumbers: () => void;
-  /** Where extra buttons (theme, help, about) go, after a divider. */
-  extras: HTMLElement;
+  togglePretty: () => void;
 };
 
 const BUTTONS: { action: CameraAction; icon: IconName; label: string; title: string }[] = [
@@ -51,6 +50,9 @@ export type CameraToolbarOptions = {
   /** Redstone numbers (dust power, repeater delay) on or off; starts as `numbersOn`. */
   onNumbersToggle?: (on: boolean) => void;
   numbersOn?: boolean;
+  /** Sun shadows, glow and reflections, or the plain game's look; starts as `prettyOn`. */
+  onPrettyToggle?: (on: boolean) => void;
+  prettyOn?: boolean;
 };
 
 type SphericalState = { radius: number; phi: number; theta: number };
@@ -79,8 +81,7 @@ export function mountCameraToolbar(
       <span class="toolbar-divider" aria-hidden="true"></span>
       <button type="button" data-rulers aria-pressed="false" title="Rulers around the build, one tick per block (G)" aria-label="Rulers (G)">${icon("ruler")}<span>Rulers</span></button>
       <button type="button" data-numbers aria-pressed="false" title="Redstone numbers: dust power, repeater delay (N)" aria-label="Redstone numbers (N)">${icon("hash")}<span>Numbers</span></button>
-      <span class="toolbar-divider" aria-hidden="true"></span>
-      <span class="toolbar-extras"></span>
+      <button type="button" data-pretty aria-pressed="false" title="Pretty: sun shadows, glowing lamps, shiny water and glass (P)" aria-label="Pretty (P)">${icon("sparkles")}<span>Pretty</span></button>
     </div>
   `;
 
@@ -154,41 +155,25 @@ export function mountCameraToolbar(
     tweenTo({ radius: ZOOM_SCALE[2] * fitRadius, phi: 1.05, theta: 0.7 });
   }
 
-  let rulersOn = options.rulersOn ?? false;
-
-  function setRulersOn(on: boolean): void {
-    rulersOn = on;
-    const btn = root.querySelector<HTMLButtonElement>("button[data-rulers]");
-    if (btn) {
-      btn.classList.toggle("active", on);
-      btn.setAttribute("aria-pressed", on ? "true" : "false");
-    }
-    options.onRulersToggle?.(on);
+  /** Make a button that stays pressed work, starting as `on`; returns what flips it. */
+  function toggleButton(name: string, on = false, report?: (on: boolean) => void): () => void {
+    const button = root.querySelector<HTMLButtonElement>(`button[data-${name}]`)!;
+    const set = (next: boolean) => {
+      on = next;
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+      report?.(on);
+    };
+    const flip = () => set(!on);
+    button.addEventListener("click", flip);
+    set(on);
+    return flip;
   }
-  setRulersOn(rulersOn);
-
-  let numbersOn = options.numbersOn ?? false;
-
-  function setNumbersOn(on: boolean): void {
-    numbersOn = on;
-    const btn = root.querySelector<HTMLButtonElement>("button[data-numbers]");
-    if (btn) {
-      btn.classList.toggle("active", on);
-      btn.setAttribute("aria-pressed", on ? "true" : "false");
-    }
-    options.onNumbersToggle?.(on);
-  }
-  setNumbersOn(numbersOn);
+  const toggleRulers = toggleButton("rulers", options.rulersOn, options.onRulersToggle);
+  const toggleNumbers = toggleButton("numbers", options.numbersOn, options.onNumbersToggle);
+  const togglePretty = toggleButton("pretty", options.prettyOn, options.onPrettyToggle);
 
   root.addEventListener("click", (event) => {
-    if ((event.target as HTMLElement).closest("button[data-numbers]")) {
-      setNumbersOn(!numbersOn);
-      return;
-    }
-    if ((event.target as HTMLElement).closest("button[data-rulers]")) {
-      setRulersOn(!rulersOn);
-      return;
-    }
     const btn = (event.target as HTMLElement).closest("button[data-cam]");
     if (!btn) return;
     act(btn.getAttribute("data-cam") as CameraAction);
@@ -235,8 +220,8 @@ export function mountCameraToolbar(
     recenter,
     setFocus: (point) => (focus = point),
     act,
-    toggleRulers: () => setRulersOn(!rulersOn),
-    toggleNumbers: () => setNumbersOn(!numbersOn),
-    extras: root.querySelector<HTMLElement>(".toolbar-extras")!,
+    toggleRulers,
+    toggleNumbers,
+    togglePretty,
   };
 }

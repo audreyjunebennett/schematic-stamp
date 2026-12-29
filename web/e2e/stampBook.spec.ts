@@ -386,6 +386,8 @@ test("layers: numbered squares per axis; click, drag a range, walk it back, All"
 
   // The squares stay where they are as layers are hidden, whatever the line under the title says.
   await expect(page.locator(".save-changes")).toHaveText("As built");
+  // The panel eases open, so wait for it to settle before measuring.
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity));
   const before = await square(0).boundingBox();
   await square(0).click();
   await expect(square(0)).toHaveClass(/hidden/);
@@ -632,7 +634,7 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
     await expect(rows.nth(1)).toHaveAttribute("aria-checked", "true");
     await rows.first().click();
   }
-  const palette = page.locator("[data-palette]").first();
+  const palette = page.locator('[aria-label="Materials"] [data-palette]').first();
   await palette.click();
   await expect(palette).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#hud-save")).toContainText("textured");
@@ -669,6 +671,211 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
   await page.locator(".design-remove").click();
   await expect(page.locator(".save-changes")).toHaveText("As built");
   await expect.poll(kinds).toBe(before);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("design: save a palette, use it on another block, replace it, delete it and undo", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="design"]').click();
+  const rows = page.locator("#hud-design-blocks li");
+  const count = await rows.count();
+  expect(count, "every kind of block is listed").toBeGreaterThan(1);
+  const own = page.locator('[data-palette="own:My rock"]');
+  const keep = page.locator(".design-keep");
+  await expect(keep).toBeHidden();
+
+  await page.locator("[data-palette]").first().click();
+  await page.locator('[data-weight="1"]').fill("7");
+  await keep.click();
+  await page.locator(".design-name input").fill("My rock");
+  await page.locator(".design-name input").press("Enter");
+  await expect(own).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-palette]").first()).toHaveAttribute("data-palette", "own:My rock");
+  await expect(page.locator('[data-palette][aria-pressed="true"]')).toHaveCount(1);
+
+  // It is still there after a reload, for the other blocks too, in the amounts saved.
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
+  await page.locator('[data-list="design"]').click();
+  await own.click();
+  await expect(page.locator('[data-weight="1"]')).toHaveValue("7");
+  await rows.nth(1).click();
+  await expect(own).toHaveAttribute("aria-pressed", "false");
+  await own.click();
+  await expect(own).toHaveAttribute("aria-pressed", "true");
+
+  await keep.click();
+  await expect(page.locator(".design-name input")).toHaveValue("My rock");
+  await expect(page.locator(".design-name [type=submit]")).toHaveText("Replace");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".design-name")).toBeHidden();
+
+  await own.hover();
+  await page.locator('[data-forget="own:My rock"]').click();
+  await expect(own).toHaveCount(0);
+  await page.locator(".design-undo").click();
+  await expect(own).toHaveCount(1);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("corner: theme, shortcuts and credits stay in the bottom left, whether the panel is open, sharing or folded", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const corner = page.locator(".hud-corner");
+  await expect(page.locator(".camera-toolbar [data-extra]")).toHaveCount(0);
+  await expect(corner.locator("button")).toHaveCount(3);
+  const spot = await corner.boundingBox();
+  /** Nothing else lies over the buttons, and each one works. */
+  const works = async () => {
+    expect(await corner.boundingBox()).toEqual(spot);
+    const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+    const before = await theme();
+    await corner.locator('[data-extra="theme"]').click();
+    expect(await theme()).not.toBe(before);
+    for (const extra of ["help", "about"]) {
+      await corner.locator(`[data-extra="${extra}"]`).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toBeHidden();
+    }
+  };
+  await works();
+  await page.locator("#hud-share-toggle").click();
+  await expect(page.locator("#hud-share-go")).toBeVisible();
+  await works();
+  await page.locator("#hud-share-clear").click();
+  await page.keyboard.press("1");
+  await expect(page.locator(".hud-library")).toHaveClass(/collapsed/);
+  await works();
+});
+
+test("button names: icons alone at first; M or the box in the shortcuts window shows names, and it stays", async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const names = [page.locator('[data-cam="left"] > span'), page.locator("[data-pretty] > span"), page.locator('.hud-layout [data-layout="grid"] b')];
+  const shown = async (on: boolean) => { for (const name of names) await expect(name).toBeVisible({ visible: on }); };
+  await shown(false);
+  await expect(page.getByRole("button", { name: "Pictures" })).toBeVisible();
+  await page.keyboard.press("m");
+  await shown(true);
+  await page.reload();
+  await shown(true);
+  await page.locator('[data-extra="help"]').click();
+  const box = page.locator("#show-names");
+  await expect(box).toBeChecked();
+  await box.click();
+  await shown(false);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("design: quick changes all count, and a palette saved right after them has them", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="design"]').click();
+  await page.locator("[data-palette]").first().click();
+  await expect(page.locator('[data-weight="2"]')).toBeAttached();
+  // All before the build can be drawn again.
+  await page.evaluate(() => {
+    const move = (i: number, value: string) => {
+      const slider = document.querySelector<HTMLInputElement>(`[data-weight="${i}"]`)!;
+      slider.value = value;
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    move(1, "7");
+    move(2, "9");
+    document.querySelector<HTMLButtonElement>(".design-keep")!.click();
+    const form = document.querySelector<HTMLFormElement>(".design-name")!;
+    form.querySelector("input")!.value = "Quick";
+    form.requestSubmit();
+  });
+  const saved = await page.evaluate(() => (JSON.parse(localStorage.getItem("stamp-book:palettes")!) as { blocks: { weight: number }[] }[])[0].blocks.map(({ weight }) => weight));
+  expect(saved).toContain(7);
+  expect(saved).toContain(9);
+  await expect(page.locator(".design-row b").nth(1)).not.toHaveText("13%");
+  await expect(page.locator('[data-weight="1"]')).toHaveValue("7");
+  await expect(page.locator('[data-weight="2"]')).toHaveValue("9");
+});
+
+test("design: a stamp saved right after a change is saved with it", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const sent: unknown[] = [];
+  await page.route("**/import/swap", (route) => {
+    sent.push((route.request().postDataJSON() as { swaps: unknown }).swaps);
+    return route.fulfill({ status: 400, json: { error: "Not in a test." } });
+  });
+  await page.locator('[data-list="design"]').click();
+  const palettes = page.locator('[aria-label="Materials"] [data-palette]');
+  const save = async (count: number) => {
+    await page.locator(".save-form button[type=submit]").click();
+    await expect.poll(() => sent.length).toBe(count);
+    await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
+  };
+  await palettes.first().click();
+  await expect(page.locator("#hud-save")).toContainText("textured");
+  await page.locator("#hud-save-new").click();
+  await save(1);
+  // Another palette, and saved before the build can be drawn again.
+  await page.evaluate(() => {
+    document.querySelectorAll<HTMLButtonElement>('[aria-label="Materials"] [data-palette]')[1].click();
+    document.querySelector<HTMLFormElement>(".save-form")!.requestSubmit();
+  });
+  await expect.poll(() => sent.length).toBe(2);
+  await page.waitForTimeout(700);
+  await save(3);
+  expect(sent[1]).not.toEqual(sent[0]);
+  expect(sent[1]).toEqual(sent[2]);
+});
+
+test("design: a color gradient, and deleting a ready-made palette and bringing it back", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.locator('[data-list="design"]').click();
+  const colors = page.locator('[aria-label="Color gradients"] [data-palette]');
+  await expect(colors).toHaveCount(4);
+  await page.locator('[data-group="colors"]').click();
+  expect(await colors.count()).toBeGreaterThan(40);
+  const sunset = page.locator('[data-palette="color-sunset"]');
+  await sunset.click();
+  await expect(sunset).toHaveAttribute("aria-pressed", "true");
+  // The gate's base is a single layer, so its colors run along it.
+  await expect(page.locator('[data-pattern="along"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".design-row b").nth(1)).toHaveText("13%");
+
+  const ocean = page.locator('[data-palette="color-ocean"]');
+  await ocean.hover();
+  await page.locator('[data-forget="color-ocean"]').click();
+  await expect(ocean).toHaveCount(0);
+  await page.locator(".design-undo").click();
+  await expect(ocean).toHaveCount(1);
+  await ocean.hover();
+  await page.locator('[data-forget="color-ocean"]').click();
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
+  await page.locator('[data-list="design"]').click();
+  await page.locator('[data-group="colors"]').click();
+  await expect(sunset).toHaveCount(1);
+  await expect(ocean).toHaveCount(0);
+  await expect(page.locator(".design-back")).toHaveText("Bring back 1 deleted palette");
+  await page.locator(".design-back").click();
+  await expect(ocean).toHaveCount(1);
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("save as: says what to say in the game, until another stamp is opened", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const note = page.locator(".saved-note");
+  await expect(note).toBeHidden();
+  await page.locator('[data-list="design"]').click();
+  await page.locator("[data-palette]").first().click();
+  // Answered here, so the test leaves the library and the game alone; the page then opens the stamp named.
+  await page.route("**/import/swap", (route) => route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id, say: "rocky gate" } }));
+  await page.locator("#hud-save-new").click();
+  await page.locator(".save-form button[type=submit]").click();
+  await expect(note).toHaveText("Also in your game. Say “show me rocky gate”.", { timeout: 20_000 });
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
+  await expect(note).toBeHidden();
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
@@ -892,7 +1099,7 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   await expect(book.locator(".book-place")).toHaveValue("redstone");
   await expect(book.locator(".book-tile.focus")).toHaveAttribute("title", andGate.name);
   await expect(book.locator(".book-facing h2")).toHaveText(andGate.name);
-  await expect(book.locator(".book-page-no")).toContainText(`${redstone.length} stamps`);
+  await expect(book.locator(".book-count")).toHaveText(`${redstone.length} stamps`);
 
   // The camera keys wait while the book is open: D moves nothing, arrows move the focus.
   const before = await book.locator(".book-tile.focus").getAttribute("data-index");
@@ -902,13 +1109,14 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   const next = await book.locator(".book-facing h2").innerText();
   expect(next).not.toBe(andGate.name);
 
-  const perPage = await book.locator(".book-grid > [data-index]").count();
-  if (redstone.length > perPage) {
-    await page.keyboard.press("PageDown");
-    await expect(book.locator(".book-page-no")).toContainText("Page 2");
-    await page.keyboard.press("PageUp");
-    await expect(book.locator(".book-page-no")).toContainText("Page 1");
-  }
+  await page.keyboard.press("Home");
+  await expect(book.locator(".book-tile.focus")).toHaveAttribute("data-index", "0");
+  await page.keyboard.press("End");
+  await expect(book.locator(".book-tile.focus")).toHaveAttribute("data-index", String(redstone.length - 1));
+  await expect(book.locator(".book-tile.focus")).toBeInViewport({ ratio: 0.95 });
+  await page.keyboard.press("Home");
+  for (let i = 0; i < Number(after); i++) await page.keyboard.press("ArrowRight");
+  await expect(book.locator(".book-facing h2")).toHaveText(next);
 
   await page.keyboard.press("b");
   await expect(book.locator(".book-grid")).toHaveClass(/as-list/);
@@ -923,7 +1131,104 @@ test("book: O opens full screen on the open stamp; arrows, pages, Enter opens it
   await expect(book).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(book).toHaveCount(0);
-  expect(errors).toEqual([]);
+  // An imported circuit may have no file of its own ports yet, which the browser logs.
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("book: scrolls through a whole category, and both the pictures and the details can be resized", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.keyboard.press("o");
+  const book = page.locator(".book-view");
+  const scroller = book.locator(".book-pages");
+  await page.keyboard.press("Home");
+
+  // One scroll holds every stamp, but only the rows near the view are drawn.
+  const drawn = book.locator(".book-grid > [data-index]");
+  await expect.poll(() => scroller.evaluate((el) => el.scrollHeight > el.clientHeight * 1.5)).toBe(true);
+  expect(await drawn.count()).toBeLessThan(redstone.length);
+  await scroller.hover();
+  await page.mouse.wheel(0, 100_000);
+  await expect(book.locator(`[data-index="${redstone.length - 1}"]`)).toBeInViewport({ ratio: 0.95 });
+  await page.mouse.wheel(0, -100_000);
+  await expect(book.locator('[data-index="0"]')).toBeInViewport({ ratio: 0.95 });
+
+  const tile = async () => (await book.locator('[data-index="0"]').boundingBox())!.width;
+  const usual = await tile();
+  await book.locator('[data-book-size="1"]').click();
+  await expect.poll(tile).toBeGreaterThan(usual);
+  const larger = await tile();
+
+  const details = async () => (await book.locator(".book-facing").boundingBox())!.width;
+  const wide = await details();
+  const grip = (await book.locator(".book-divider").boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 200, grip.y + grip.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await details()) - wide)).toBe(200);
+
+  // Both sizes are kept for the next visit.
+  const sized = await tile();
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press("o");
+  await page.keyboard.press("Home");
+  await expect.poll(async () => Math.round((await details()) - wide)).toBe(200);
+  expect(Math.round(await tile())).toBe(Math.round(sized));
+
+  await book.locator(".book-divider").dblclick();
+  await expect.poll(async () => Math.round(await details())).toBe(Math.round(wide));
+  expect(Math.round(await tile())).toBe(Math.round(larger));
+  // An imported circuit may have no file of its own ports yet, which the browser logs.
+  expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("book: takes photos of the stamps shown, counts along, and shows them as they come in", async ({ page }) => {
+  // The game itself is not started here: the server's answers and the catalog are stood in for.
+  const mine = redstone.map((stamp, i) => ({ ...stamp, photos: i === 0 ? [3, 7] : undefined }));
+  let photographed = false;
+  let status: object = { state: "idle", ready: true };
+  const asked: { ids?: string[]; stop?: boolean }[] = [];
+  await page.route("**/catalog.json", (route) =>
+    route.fulfill({ json: { ...catalog, categories: ["redstone"], stamps: photographed ? mine.map((s) => ({ ...s, photos: [3, 8] })) : mine } }),
+  );
+  const picture = fs.readFileSync(path.join(web, "public/mc-assets/atlas.png"));
+  await page.route(/\/photo_/, (route) => route.fulfill({ body: picture, contentType: "image/png" }));
+  await page.route("**/photos", (route) => {
+    const body = route.request().postDataJSON();
+    if (body) asked.push(body);
+    if (body?.ids) status = { state: "running", done: 1, total: body.ids.length, ready: true };
+    return route.fulfill({ json: status });
+  });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  await page.keyboard.press("o");
+  const book = page.locator(".book-view");
+  const button = book.locator(".book-photos");
+  await expect(button).toHaveText(`Take photos (${redstone.length - 1})`);
+
+  // A stamp with photos leads with them and keeps one drawn picture at the end.
+  await book.locator(`[data-index][title="${redstone[0].name}"]`).first().click();
+  await expect(book.locator(".book-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=7$/);
+  await expect(book.locator(".book-shots img")).toHaveCount(4);
+  await expect(book.locator(".book-shots img").last()).toHaveAttribute("src", /preview_0\.png$/);
+
+  await button.click();
+  await expect(button).toHaveText(`Photos 1 of ${redstone.length - 1}`);
+  expect(asked[0].ids).toHaveLength(redstone.length - 1);
+  expect(asked[0].ids).not.toContain(redstone[0].id);
+  await expect(book.locator("[data-photo]")).toHaveCount(0);
+  await button.click();
+  await expect(button).toHaveText("Stopping…");
+  expect(asked[1]).toEqual({ stop: true });
+  photographed = true;
+  status = { state: "done", ready: true };
+  await expect(book.locator("[data-photo]")).toBeVisible({ timeout: 8000 });
+  await page.reload();
+  await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press("o");
+  await expect(book.locator(".book-shot img")).toHaveAttribute("src", /photo_0\.webp\?v=8$/);
+  await expect(button).toBeHidden();
 });
 
 test("dragging over the category heading or the view never selects text", async ({ page }) => {
@@ -954,4 +1259,77 @@ test("dragging over the category heading or the view never selects text", async 
   await page.locator("#hud-search").dblclick();
   await page.keyboard.type("lamp");
   await expect(page.locator("#hud-search")).toHaveValue("lamp");
+});
+
+test("viewer: a still view stops drawing, and a stamp reads only its own blocks", async ({ page }) => {
+  const errors = watchErrors(page);
+  const read = new Set<string>();
+  page.on("request", (request) => {
+    const name = /\/mc-assets\/blocks\/(.+)\.json/.exec(request.url())?.[1];
+    if (name) read.add(name);
+  });
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const debug = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { frames: number; vertices: number } } }).__stampDebug.snapshot());
+  expect((await debug()).vertices).toBeGreaterThan(0);
+  expect(read.size).toBeGreaterThan(0);
+  expect(read.size).toBeLessThan(40);
+  await page.waitForTimeout(1500);
+  const still = (await debug()).frames;
+  await page.waitForTimeout(2000);
+  // One frame each half second is drawn in any case.
+  expect((await debug()).frames - still).toBeLessThan(10);
+  const before = (await debug()).frames;
+  await page.keyboard.press("m");
+  await expect.poll(async () => (await debug()).frames).toBeGreaterThan(before);
+  expect(errors).toEqual([]);
+});
+
+test("pretty: the P key or its button changes the light, survives a reload, and switches back to the very same picture", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const debug = () => page.evaluate(() => (window as unknown as { __stampDebug: { snapshot(): { pretty: boolean; frames: number } } }).__stampDebug.snapshot());
+  const button = page.locator("button[data-pretty]");
+  const picture = async () => {
+    await page.mouse.move(700, 880);
+    await page.waitForTimeout(700);
+    return (await page.locator("#world canvas").screenshot()).toString("base64");
+  };
+  const plain = await picture();
+  await page.keyboard.press("p");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect((await debug()).pretty).toBe(true);
+  const pretty = await picture();
+  expect(pretty).not.toBe(plain);
+  // Nothing moves here, so it rests like the usual view.
+  const still = (await debug()).frames;
+  await page.waitForTimeout(2000);
+  expect((await debug()).frames - still).toBeLessThan(10);
+  await page.keyboard.press("p");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  expect(await picture()).toBe(plain);
+  await button.click();
+  await page.reload();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});
+
+test("pretty: a page that starts with it on still shows the build after switching off and on", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("console", (message) => /GL_INVALID|INVALID_OPERATION|Shader Error/.test(message.text()) && problems.push(message.text()));
+  await page.addInitScript(() => localStorage.setItem("schematic-stamp-pretty", "on"));
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const picture = async () => {
+    await page.mouse.move(700, 880);
+    await page.waitForTimeout(700);
+    return (await page.locator("#world canvas").screenshot()).toString("base64");
+  };
+  const first = await picture();
+  await page.keyboard.press("p");
+  const plain = await picture();
+  expect(plain).not.toBe(first);
+  await page.keyboard.press("p");
+  expect(await picture()).toBe(first);
+  await page.keyboard.press("p");
+  expect(await picture()).toBe(plain);
+  expect(problems).toEqual([]);
 });

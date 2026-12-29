@@ -1,3 +1,4 @@
+import { picturesOf, type PhotoInfo } from "./photos";
 import { createCategory, mountImport, reopenAt, saveSwapped, type KeptLayers } from "./importStamps";
 import { ITEM_ICON_DISPLAY, itemSpriteHtml, loadItemAtlas, loadItemSheet, paintItemIcon, type ItemAtlas } from "./itemIcons";
 import { createThumbLoader } from "./thumbLoader";
@@ -24,10 +25,11 @@ import {
 } from "./collections";
 import { loadBlockIndex, stampsUsingAll, suggestBlocks, type BlockIndex } from "./blockSearch";
 import { mountBookView, type BookView } from "./bookView";
-import { mountSaveAs, type SaveAsOptions } from "./saveAs";
+import { keepSavedNote, mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
+import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
 import { swapMaterials, type SwappedCells, type SwappedRow } from "../viewer/blockSwap";
 
@@ -116,6 +118,8 @@ export type Stamp = {
   facts?: [string, string][];
   /** The stamp this was saved from, with other solid blocks or only some of its layers. */
   madeFrom?: string;
+  /** Photos from the real game, shown in place of the drawn pictures. */
+  photos?: PhotoInfo;
   /** Solid blocks shown as another block right now. */
   swapped?: SwappedRow[];
 };
@@ -158,7 +162,7 @@ export type Catalog = {
 /** Slim index entry as written to catalog.json. */
 export type CatalogEntry = Pick<
   Stamp,
-  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom"
+  "id" | "category" | "name" | "tags" | "size" | "blocks" | "main" | "summary" | "src" | "kinds" | "fit" | "added" | "facts" | "madeFrom" | "photos"
 >;
 
 export const PREVIEW_COUNT = 4;
@@ -173,13 +177,26 @@ export function hydrateCatalog(raw: { categories: string[]; stamps: CatalogEntry
       return {
         ...entry,
         tags: entry.tags ?? [entry.category],
-        previews: Array.from({ length: PREVIEW_COUNT }, (_, i) => `${base}/preview_${i}.png`),
-        thumb: `${base}/thumb.webp`,
+        ...picturesOf(base, PREVIEW_COUNT, entry.photos),
         schem: `${base}/schematic.schem`,
         materials: [],
       };
     }),
   };
+}
+
+/** Take over photos made since the page loaded; true when there were any. */
+export function takeNewPhotos(stamps: Stamp[], entries: CatalogEntry[]): boolean {
+  const photos = new Map(entries.map((entry) => [entry.id, entry.photos]));
+  let changed = false;
+  for (const stamp of stamps) {
+    const now = photos.get(stamp.id);
+    if (!now || now[1] === stamp.photos?.[1]) continue;
+    const base = stamp.schem.slice(0, stamp.schem.lastIndexOf("/"));
+    Object.assign(stamp, { photos: now, ...picturesOf(base, PREVIEW_COUNT, now) });
+    changed = true;
+  }
+  return changed;
 }
 
 const materialRequests = new Map<string, Promise<void>>();
@@ -313,7 +330,7 @@ export type StampHudHandle = {
   showBlockInfo: (html: string | null) => void;
   /** Open or close the menu that puts the open stamp in collections. */
   toggleCollections: () => void;
-  /** Browse the stamps full screen, a page at a time. */
+  /** Browse the stamps full screen. */
   openBook: () => void;
 };
 
@@ -1512,13 +1529,13 @@ export function mountStampHud(
           <h2 id="hud-library-title">Stamps</h2>
           <span class="hud-nav-count" id="hud-library-count"></span>
         </div>
-        <button type="button" class="panel-corner hud-book-open" id="hud-book-open" title="Browse full screen, a page at a time (O)" aria-label="Browse full screen">${icon("maximize", 15)}</button>
+        <button type="button" class="panel-corner hud-book-open" id="hud-book-open" title="Browse full screen (O)" aria-label="Browse full screen">${icon("maximize", 15)}</button>
         <input id="hud-search" type="search" placeholder="Search stamps or blocks" autocomplete="off">
         <div class="hud-block-filter" id="hud-block-filter" hidden></div>
         <div class="hud-library-tools">
           <span class="hud-layout" role="group" aria-label="Show as">
-            <button type="button" data-layout="grid" title="Show as pictures (B switches)"><span aria-hidden="true">▦</span>Pictures</button>
-            <button type="button" data-layout="list" title="Show as a list with names (B switches)"><span aria-hidden="true">☰</span>List</button>
+            <button type="button" data-layout="grid" title="Show as pictures (B switches)" aria-label="Pictures"><span aria-hidden="true">▦</span><b>Pictures</b></button>
+            <button type="button" data-layout="list" title="Show as a list with names (B switches)" aria-label="List"><span aria-hidden="true">☰</span><b>List</b></button>
           </span>
           <select id="hud-sort" class="hud-sort" aria-label="Sort stamps" title="Sort by: Smallest/Largest = ground area the build covers; types = different blocks it uses">
             ${LIBRARY_SORTS.map((option) => `<option value="${option.value}">${esc(option.label)}</option>`).join("")}
@@ -1550,6 +1567,7 @@ export function mountStampHud(
         </div>
       </div>
     </aside>
+    <div class="hud-corner" role="group" aria-label="App"></div>
     </div>
     <div class="hud-col hud-col-right">
     <aside class="hud-materials" id="hud-materials" hidden aria-label="Stamp lists">
@@ -1624,7 +1642,8 @@ export function mountStampHud(
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
     if (!stamp) return;
-    const id = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), layers });
+    const { id, note } = await saveSwapped({ category: stamp.category, id: stamp.id, name, swaps: swapping.cells(), layers });
+    keepSavedNote(id, note);
     reopenAt(STORE, stamp.category, id);
   }
   /** What the picker shows for the open stamp, kept to draw again once the block pictures arrive. */
@@ -1878,7 +1897,8 @@ export function mountStampHud(
     afterPicking();
   });
   document.addEventListener("keydown", (event) => {
-    if (sharing && event.key === "Escape" && !packing) {
+    // With a window open over it, Esc closes that and keeps the picks.
+    if (sharing && event.key === "Escape" && !packing && !isDialogOpen()) {
       event.preventDefault();
       setSharing(false);
     }
@@ -1891,6 +1911,12 @@ export function mountStampHud(
     categories: catalog.categories,
     label,
     currentCategory: () => (state.tab === "favorites" ? "" : state.tab),
+    onCatalog: (entries) => {
+      if (!takeNewPhotos(catalog.stamps, entries)) return;
+      render();
+      vgrid?.refresh();
+      book?.refresh();
+    },
   });
   search.value = state.search || "";
   search.addEventListener("input", (event) => {
