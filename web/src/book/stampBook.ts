@@ -28,6 +28,7 @@ import { mountBookView, type BookView } from "./bookView";
 import { keepSavedNote, mountSaveAs, type SaveAsOptions } from "./saveAs";
 import type { StampChanges } from "./saveOffer";
 import { mountSwapPicker, rowSources, type SwapInfo } from "./swapPicker";
+import { blockToolsHtml, mountBlockFilter } from "./blockTools";
 import { mountDesignPanel, type DesignInfo } from "./designPanel";
 import { isDialogOpen } from "../viewer/overlays";
 import type { Texture } from "../viewer/texture";
@@ -42,11 +43,6 @@ const BLOCK_INFO_HINT = `<p class="meta">Hover a block in the view, or a row in 
 
 /** At the top of each list of blocks. */
 const swapButton = `<button type="button" class="swap-mode" data-swap-mode aria-pressed="false" title="Swap blocks for others (X)">${icon("swap", 15)}<span>Swap</span></button>`;
-/** Switches every list of blocks between rows and pictures. */
-const layoutButtons = `<span class="hud-slice-axis" role="group" aria-label="Show blocks as">
-  <button type="button" class="hud-slice-axis-btn" data-blocks-layout="list" title="List with names and counts">${icon("list", 15)}</button>
-  <button type="button" class="hud-slice-axis-btn" data-blocks-layout="gallery" title="Gallery: just the blocks">${icon("grid", 15)}</button>
-</span>`;
 const swapHint = `<p class="meta swap-hint">Click ${icon("swap", 14)} on a block to show another in its place.</p>`;
 
 /** What a row says when any solid block can stand in for it, as in redstone stamps. */
@@ -844,6 +840,8 @@ export function mountStampHud(
 
   /** The stamp the lists panel shows, which trails the selection while the next one loads. */
   let shownId = "";
+  /** The stamp the block filter was typed for; the next one starts with all its blocks. */
+  let filteredId = "";
   let waitedFor = "";
   let pendingTimer = 0;
 
@@ -879,6 +877,8 @@ export function mountStampHud(
     clearTimeout(pendingTimer);
     panel.classList.remove("pending");
     shownId = stamp.id;
+    if (filteredId !== shownId) blockFilter.clear();
+    filteredId = shownId;
     showPanel(panel);
     title.textContent = stamp.name;
     const copies = buildsOf(stamp);
@@ -981,6 +981,7 @@ export function mountStampHud(
       .map(({ id, name, count }) =>
         `<li class="${swapClass(id)}" data-block="${esc(id)}" data-name="${esc(name)}, ${count}" role="checkbox" tabindex="0" aria-label="${esc(name)}">${itemIconHtml(id)}<span class="count">${count}</span><span class="item-name">${esc(name)}${wasHtml(id)}</span>${undoHtml(id)}${swapIcon}<span class="eye">${icon("eye", 18)}${icon("eyeOff", 18)}</span></li>`)
       .join("");
+    blockFilter.apply();
     syncVisibility();
   }
 
@@ -988,7 +989,6 @@ export function mountStampHud(
     root.querySelectorAll("#hud-visible-list, #hud-design-blocks").forEach((list) => list.classList.toggle("gallery", layout === "gallery"));
     root.querySelectorAll<HTMLButtonElement>("[data-blocks-layout]").forEach((btn) => {
       const on = btn.dataset.blocksLayout === layout;
-      btn.classList.toggle("active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
   }
@@ -1138,6 +1138,17 @@ export function mountStampHud(
     (root.querySelector("#hud-list-head") as HTMLElement).hidden = view !== "shopping";
     (root.querySelector("#hud-settings-list") as HTMLElement).hidden = view !== "settings";
     (root.querySelector("#hud-design") as HTMLElement).hidden = view !== "design";
+    placeDesign();
+  }
+
+  /** Whether the open stamp has a block that takes a texture. */
+  let texturable = false;
+
+  /** Designing takes both columns: palettes under the stamps, and what is mixed under the block being textured. */
+  function placeDesign(): void {
+    const on = currentListView() === "design" && texturable;
+    (root.querySelector("#hud-mix") as HTMLElement).hidden = !on;
+    (root.querySelector("#hud-palettes") as HTMLElement).hidden = !on || sharing;
   }
 
   function setListView(view: ListView): void {
@@ -1162,7 +1173,8 @@ export function mountStampHud(
     for (const row of marks) {
       if (!row) continue;
       row.classList.add("hovered");
-      if (reveal && row.offsetParent) row.scrollIntoView({ block: "nearest" });
+      // Design keeps still: the block being textured stays in sight while the mouse crosses the build.
+      if (reveal && row.offsetParent && !row.dataset.designBlock) row.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -1272,6 +1284,7 @@ export function mountStampHud(
     toggle.setAttribute("aria-pressed", String(on));
     if (on) {
       sharing = true;
+      placeDesign();
       if (state.selectedId) picked.add(state.selectedId);
       renderShareBar();
       const index = state.selectedId ? gridStamps.findIndex((stamp) => stamp.id === state.selectedId) : -1;
@@ -1289,6 +1302,7 @@ export function mountStampHud(
     showShareBar(false);
     shareClosing = window.setTimeout(() => {
       sharing = false;
+      placeDesign();
       libraryGrid().refresh();
       renderNav();
       renderShareBar();
@@ -1567,6 +1581,10 @@ export function mountStampHud(
         </div>
       </div>
     </aside>
+    <aside class="hud-side hud-palettes" id="hud-palettes" aria-label="Palettes" hidden>
+      <h2 class="hud-side-head">Palettes</h2>
+      <div class="design-ui design-scroll"></div>
+    </aside>
     <div class="hud-corner" role="group" aria-label="App"></div>
     </div>
     <div class="hud-col hud-col-right">
@@ -1598,11 +1616,11 @@ export function mountStampHud(
         <section class="hud-blocks" aria-label="Blocks">
           <h3><span class="hud-slices-title">Blocks</span>
             ${swapButton}
-            ${layoutButtons}
             <button type="button" class="hud-slice-all" id="hud-blocks-all" title="Show every kind of block again">All</button>
           </h3>
           ${swapHint}
           <p class="meta" id="hud-hidden-elsewhere" hidden></p>
+          ${blockToolsHtml}
           <ol id="hud-visible-list"></ol>
         </section>
       </div>
@@ -1612,10 +1630,14 @@ export function mountStampHud(
       </div>
       <ol id="hud-materials-list" hidden></ol>
       <ol id="hud-settings-list" hidden></ol>
-      <div class="hud-design" id="hud-design" hidden></div>
+      <div class="hud-design design-ui" id="hud-design" hidden></div>
       </div>
       <section class="swap-screen" id="hud-swap-screen" aria-label="Choose a block"></section>
       </div>
+    </aside>
+    <aside class="hud-side hud-mix" id="hud-mix" aria-label="Composition" hidden>
+      <h2 class="hud-side-head">Composition</h2>
+      <div class="design-ui design-scroll"></div>
     </aside>
     <aside class="hud-info" id="hud-info" hidden aria-label="Block info" aria-live="polite">
       <h2 class="hud-info-head">Block</h2>
@@ -1631,9 +1653,18 @@ export function mountStampHud(
     onHeld: (from, held) => swapping.held(from, held),
     from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup", design: "Design" })[currentListView()],
   });
-  const designPanel = mountDesignPanel(root.querySelector("#hud-design")!, {
+  const blockFilter = mountBlockFilter(root, "#hud-visible-list, #hud-design-blocks");
+  const designPanel = mountDesignPanel({
+    blocks: root.querySelector("#hud-design")!,
+    mix: root.querySelector("#hud-mix .design-ui")!,
+    palettes: root.querySelector("#hud-palettes .design-ui")!,
+  }, {
     iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
-    layoutButtons,
+    onBlocksDrawn: () => blockFilter.apply(),
+    onTexturable(some) {
+      texturable = some;
+      placeDesign();
+    },
     onTexture: (id, texture) => swapping.texture(id, texture),
   });
   /** Kept to draw again once the block pictures arrive. */
@@ -1700,6 +1731,8 @@ export function mountStampHud(
   const fold = (panel: string, head: string, key: string, name: string) =>
     makeCollapsible(root.querySelector(panel) as HTMLElement, root.querySelector(head) as HTMLElement, key, name);
   fold(".hud-library", ".hud-library-head", "library", "stamps");
+  fold("#hud-palettes", "#hud-palettes h2", "palettes", "palettes");
+  fold("#hud-mix", "#hud-mix h2", "mix", "composition");
   root.querySelector("#hud-home")!.addEventListener("click", () => goBack());
   root.querySelector(".hud-layout")!.addEventListener("click", (event) => {
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-layout]");
@@ -2042,7 +2075,14 @@ export function mountStampHud(
       designInfo = info;
       designPanel.update(info);
     },
-    designBlock: designPanel.choose,
+    designBlock(id) {
+      designPanel.choose(id);
+      // A block clicked in the view shows its row, whatever the filter says.
+      if (root.querySelector("#hud-design-blocks li.picked[hidden]")) {
+        blockFilter.clear();
+        root.querySelector("#hud-design-blocks li.picked")!.scrollIntoView({ block: "nearest" });
+      }
+    },
     saveAsNew,
     setChanges,
     toggleSwapMode: () => setSwapMode(!swapMode),

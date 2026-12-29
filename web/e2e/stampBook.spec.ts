@@ -617,6 +617,91 @@ test("swap mode: swap a block from either list, carry it to the next stamp, save
   expect(errors).toEqual([]);
 });
 
+test("block filter: narrows both block lists as you type, says when nothing matches, and starts over with the next stamp", async ({ page }) => {
+  const errors = watchErrors(page);
+  const tall = redstone.find((s) => s.id === "redstone-brewing-tower")!;
+  await openLoaded(page, `/#/redstone/${tall.id}`);
+  const rows = page.locator("#hud-visible-list li");
+  const box = page.locator("#hud-visibility .block-filter");
+  const all = await rows.count();
+  const name = (await rows.last().locator(".item-name").innerText()).toLowerCase();
+  const shown = page.locator("#hud-visible-list li:visible");
+
+  await box.pressSequentially(name.slice(0, 5));
+  await expect.poll(() => shown.count()).toBeLessThan(all);
+  for (const text of await shown.locator(".item-name").allInnerTexts()) expect(text.toLowerCase()).toContain(name.slice(0, 5).trim());
+  await expect(box).toBeFocused();
+  // Hiding a block draws nothing anew that would drop the filter.
+  const some = await shown.count();
+  await shown.first().click();
+  await expect(shown).toHaveCount(some);
+  await shown.first().click();
+
+  // The same filter in Design; Esc empties it.
+  await page.locator('[data-list="design"]').click();
+  await expect(page.locator("#hud-design .block-filter")).toHaveValue(name.slice(0, 5));
+  await page.locator("#hud-design .block-filter").fill("zzz");
+  await expect(page.locator("#hud-design .block-none")).toHaveText("No block here matches “zzz”.");
+  await expect(page.locator("#hud-design-blocks li:visible")).toHaveCount(0);
+  await expect(page.locator("#hud-design")).not.toContainText("click one in the 3D view");
+  await page.locator("#hud-design .block-filter").press("Escape");
+  await expect(page.locator("#hud-design-blocks li:visible")).toHaveCount(await page.locator("#hud-design-blocks li").count());
+
+  await page.locator("#hud-design .block-filter").fill("zzz");
+  await expect(page.locator("#hud-design .block-none")).toBeVisible();
+  await page.evaluate((id) => (location.hash = `#/redstone/${id}`), andGate.id);
+  await expect.poll(async () => (await snapshot(page)).viewingId).toBe(andGate.id);
+  await expect(page.locator("#hud-design .block-filter")).toHaveValue("");
+  await expect(page.locator("#hud-design-blocks li:visible").first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("design: palettes on the left and the mix on the right, only while designing; nothing scrolls away under the mouse", async ({ page }) => {
+  await page.setViewportSize({ width: 1470, height: 1000 });
+  await openLoaded(page, "/#/redstone/redstone-brewing-tower");
+  const palettes = page.locator("#hud-palettes");
+  const mix = page.locator("#hud-mix");
+  await expect(palettes).toBeHidden();
+  await expect(mix).toBeHidden();
+  await page.locator('[data-list="design"]').click();
+  await expect(palettes).toBeVisible();
+  await expect(mix).toContainText("Choose a palette on the left");
+
+  // Four of each group, and a pill for the rest that also puts them away again.
+  const colors = page.locator('[aria-label="Color gradients"] [data-palette]');
+  const pill = page.locator('[data-group="colors"]');
+  await expect(colors).toHaveCount(4);
+  await expect(page.locator('[aria-label="Materials"] [data-palette]')).toHaveCount(4);
+  await expect(pill).toHaveText(/^\d+ more$/);
+  const more = Number((await pill.innerText()).split(" ")[0]);
+  await pill.click();
+  await expect(colors).toHaveCount(4 + more);
+  await colors.last().click();
+  await expect(pill).toHaveText("Show fewer");
+  await pill.click();
+  // The one in use stays among the four.
+  await expect(colors).toHaveCount(4);
+  await expect(colors.last()).toHaveAttribute("aria-pressed", "true");
+  await expect(mix.locator(".design-row").nth(1)).toBeVisible();
+  await expect(page.locator(".design-pattern")).toBeVisible();
+
+  // Crossing the build marks blocks in the list without moving it.
+  const list = page.locator("#hud-design-blocks");
+  const marked = new Set<string>();
+  for (let y = 250; y <= 750; y += 40) {
+    await page.mouse.move(640 + (y % 3) * 60, y);
+    await page.waitForTimeout(130);
+    for (const name of await list.locator("li.hovered .item-name").allInnerTexts()) marked.add(name);
+    expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
+  }
+  expect(marked.size).toBeGreaterThan(1);
+  await expect(page.locator("#hud-info .panel-fold")).toHaveCount(1);
+
+  await page.locator('[data-list="visibility"]').click();
+  await expect(palettes).toBeHidden();
+  await expect(mix).toBeHidden();
+});
+
 test("design: mix a palette into a block, change its pattern, save it, take it off", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
@@ -755,13 +840,29 @@ test("corner: theme, shortcuts and credits stay in the bottom left, whether the 
   await works();
 });
 
+test("toolbar: a switched-on button keeps its color under the mouse, and one switched off doesn't", async ({ page }) => {
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const button = page.locator("[data-rulers]");
+  const color = () => button.evaluate((el) => getComputedStyle(el).color);
+  const off = await color();
+  await button.click();
+  await page.mouse.move(700, 600);
+  await expect(button).toHaveClass(/active/);
+  const on = await color();
+  expect(on).not.toBe(off);
+  await button.hover();
+  expect(await color()).toBe(on);
+  await button.click();
+  await expect.poll(color).not.toBe(on);
+});
+
 test("button names: icons alone at first; M or the box in the shortcuts window shows names, and it stays", async ({ page }) => {
   await page.setViewportSize({ width: 1700, height: 900 });
   await openLoaded(page, `/#/redstone/${andGate.id}`);
   const names = [page.locator('[data-cam="left"] > span'), page.locator("[data-pretty] > span"), page.locator('.hud-layout [data-layout="grid"] b')];
   const shown = async (on: boolean) => { for (const name of names) await expect(name).toBeVisible({ visible: on }); };
   await shown(false);
-  await expect(page.getByRole("button", { name: "Pictures" })).toBeVisible();
+  await expect(page.locator(".hud-library").getByRole("button", { name: "Pictures" })).toBeVisible();
   await page.keyboard.press("m");
   await shown(true);
   await reload(page);

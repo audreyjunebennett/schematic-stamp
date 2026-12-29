@@ -346,7 +346,23 @@ input, textarea, .stamp-about {
 #hud-visible-list li.off .eye svg:first-child { display: none; }
 #hud-visible-list li.off .eye { color: var(--muted); }
 #hud-visible-list li.off > :not(.eye) { opacity: 0.45; }
-.hud-blocks .hud-slice-axis-btn, .hud-design .hud-slice-axis-btn { display: grid; place-items: center; }
+/* The same row as over the stamps on the left: pictures or a list, then a box that filters. */
+.block-tools { display: flex; flex: none; gap: 0.4rem; margin: 0 0 0.45rem; }
+.block-tools .hud-layout { flex: 0 0 auto; }
+.block-filter {
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--hud-btn);
+  padding: 0 0.5rem;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.block-filter:hover { border-color: rgba(var(--fg-rgb), 0.35); }
+:is(#hud-visible-list, #hud-design-blocks) li[hidden] { display: none; }
 /* Gallery: only the blocks, in as many even columns as the panel fits; hidden ones carry a crossed-out eye. */
 :is(#hud-visible-list, #hud-design-blocks).gallery {
   display: grid;
@@ -965,6 +981,12 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   border-color: rgba(var(--fg-rgb), 0.3);
   color: var(--text);
 }
+/* A switched-on button stays gold under the mouse, only brighter. */
+.camera-toolbar button.active:hover {
+  background: rgba(var(--accent-rgb), 0.34);
+  border-color: var(--gold);
+  color: var(--gold);
+}
 .camera-toolbar button:active { transform: scale(0.96); }
 .camera-toolbar button[data-grid] { margin-left: 0; }
 .camera-toolbar .icon { flex: 0 0 auto; }
@@ -1161,7 +1183,7 @@ kbd {
 /* One height for all of a stamp's blocks, so pointing at a row never moves the list above; longer notes scroll. */
 .hud-col > .hud-info:not(.collapsed) { flex: 0 0 8rem; max-height: 40%; }
 .hud-col > .hud-info.has-setup:not(.collapsed) { flex-basis: 11rem; }
-.hud-info-head {
+.hud-info-head, .hud-side-head {
   margin: 0 0 0.35rem;
   font-size: 0.8rem;
   letter-spacing: 0.06em;
@@ -2083,12 +2105,34 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .swap-tile > span:last-child { font-size: 0.68rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 
 /* Design tab: a block, the palette mixed into it, and the pattern that places it. */
-.hud-design { flex: 1 1 auto; display: flex; min-height: 0; }
-.hud-design[hidden], .hud-design [hidden] { display: none; }
+.hud-design { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.design-ui[hidden], .design-ui [hidden] { display: none; }
+/* Panels that come and go with a tab: Palettes under the stamps, Composition under the block being textured. */
+.hud-side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(var(--shadow-rgb), 0.4);
+}
+.hud-side[hidden] { display: none; }
+.hud-palettes { max-height: 58%; }
+.hud-mix { max-height: 60%; }
+.hud-col:has(> .hud-mix:not([hidden], .collapsed)) > .hud-materials:not(.collapsed) { min-height: 21rem; }
+/* The corner buttons keep their place, so the lowest panel makes the room for them. */
+.hud-palettes:not(.collapsed) { padding-bottom: 3rem; }
+.hud-palettes.collapsed { margin-bottom: 2.9rem; }
+.hud-palettes.collapsed ~ .hud-corner button { background: var(--panel); }
+.hud-col:has(> .hud-palettes:not([hidden])) .hud-library-foot { padding-left: 0; }
 .design-scroll { flex: 1 1 auto; min-width: 0; overflow-y: auto; display: grid; gap: 0.8rem; align-content: start; padding-bottom: 0.5rem; }
-.hud-design h3 { display: flex; align-items: center; justify-content: space-between; margin: 0.2rem 0 0.4rem; min-height: 1.7rem; font-size: 0.85rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); }
-.hud-design .meta { margin: 0.3rem 0 0; }
-.hud-design button:where(:not(.hud-slice-axis-btn)) {
+.design-ui h3 { display: flex; align-items: center; justify-content: space-between; margin: 0.2rem 0 0.4rem; min-height: 1.7rem; font-size: 0.85rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); }
+.design-ui .meta { margin: 0.3rem 0 0; }
+.design-ui button:where(:not([data-blocks-layout])) {
   font: inherit;
   color: var(--text);
   background: rgba(var(--fg-rgb), 0.06);
@@ -2096,22 +2140,21 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
   border-radius: 8px;
   cursor: pointer;
 }
-.hud-design button:where(:not(.hud-slice-axis-btn)):hover, .hud-design button:where(:not(.hud-slice-axis-btn)):focus-visible { border-color: var(--gold); }
-.hud-design button:where(:not(.hud-slice-axis-btn))[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
-.hud-design button .item-icon, .design-row .item-icon { background-color: transparent; }
-/* The same rows and gallery as Visibility, a few at a time so the palettes stay in reach. */
-#hud-design-blocks { max-height: 13.5rem; margin-right: 0; padding-right: 0.3rem; }
+.design-ui button:where(:not([data-blocks-layout])):hover, .design-ui button:where(:not([data-blocks-layout])):focus-visible { border-color: var(--gold); }
+.design-ui button:where(:not([data-blocks-layout]))[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.design-ui button .item-icon, .design-row .item-icon { background-color: transparent; }
+/* The same rows and gallery as Visibility. */
 #hud-design-blocks li.picked { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 0 0 0 1px var(--gold); }
 #hud-design-blocks li:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .design-mark { margin-left: auto; font-size: 0.75rem; color: var(--gold); }
 #hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
 .design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }
 .design-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: 0.35rem; }
-.design-palettes button { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
+.design-palettes button, .design-ghost { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
 .design-icons { display: flex; align-items: center; }
 .design-icons small { padding-left: 0.2rem; color: var(--muted); }
-.design-groups h4 { margin: 0.6rem 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
-.design-groups h4:first-child { margin-top: 0; }
+.design-groups { display: grid; gap: 0.6rem; }
+.design-groups h4 { margin: 0 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
 /* A gradient shows a slice of each block, side by side. */
 .design-strip { display: flex; width: 100%; height: 24px; overflow: hidden; border-radius: 4px; }
 .design-strip > span { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; }
@@ -2121,23 +2164,37 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .design-own [data-forget] { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; padding: 0; border-color: transparent; background: rgba(var(--panel-rgb), 0.85); color: var(--muted); line-height: 1; opacity: 0; }
 .design-own:is(:hover, :focus-within) [data-forget] { opacity: 1; }
 @media (hover: none) { .design-own [data-forget] { opacity: 1; } }
-.hud-design .design-undo { padding: 0.05rem 0.5rem; font-size: 0.78rem; }
+.design-ui .design-undo { padding: 0.05rem 0.5rem; font-size: 0.78rem; }
 .design-name { display: flex; gap: 0.35rem; margin-top: 0.5rem; }
 .design-name input { flex: 1 1 auto; min-width: 0; }
 .design-name button { flex: 0 0 auto; padding: 0.3rem 0.6rem; font-size: 0.82rem; }
 .design-name [type="submit"] { border-color: var(--gold); color: var(--gold); }
-.design-mix { display: grid; gap: 0.15rem; margin-top: 0.6rem; }
+.design-mix { display: grid; gap: 0.15rem; }
 .design-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 2.6rem 1.6rem; align-items: center; gap: 0.5rem; }
 .design-row label { display: grid; font-size: 0.78rem; line-height: 1.2; }
 .design-row b { font-size: 0.8rem; text-align: right; color: var(--gold); }
 .design-row button { width: 1.6rem; height: 1.6rem; padding: 0; line-height: 1; }
-.hud-design input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
-.design-add, .design-keep, .design-remove { width: 100%; margin-top: 0.5rem !important; padding: 0.35rem; font-size: 0.82rem !important; }
-.hud-design .design-more { padding: 0.3rem 0; border: none; background: none; font-size: 0.78rem; color: var(--gold); }
+.design-ui input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+.design-actions button { flex: 1 1 0; padding: 0.35rem; font-size: 0.82rem; }
+.design-remove { width: 100%; margin-top: 0.5rem !important; padding: 0.35rem; font-size: 0.82rem !important; }
+.design-back { width: 100%; margin-top: 0.3rem; padding: 0.35rem; font-size: 0.82rem !important; }
+/* The next palettes fade out under a pill that shows them all; the whole strip can be clicked. */
+.design-peek { position: relative; height: 3.1rem; margin-top: 0.35rem; overflow: hidden; }
+.design-peek .design-palettes { -webkit-mask-image: linear-gradient(rgba(0, 0, 0, 0.6), transparent 92%); mask-image: linear-gradient(rgba(0, 0, 0, 0.6), transparent 92%); }
+.design-ghost { background: rgba(var(--fg-rgb), 0.06); border: 1px solid var(--line); border-radius: 8px; }
+.design-ui .design-more { display: grid; place-items: center; padding: 0; border: none; background: none; }
+.design-peek .design-more { position: absolute; inset: 0; width: 100%; }
+.design-more span { padding: 0.35rem 1.1rem; border: 1px solid var(--gold); border-radius: 999px; background: rgb(var(--panel-rgb)); color: var(--gold); font-size: 0.85rem; font-weight: 600; line-height: 1.2; box-shadow: 0 2px 8px rgba(var(--shadow-rgb), 0.35); transition: background 0.15s ease; }
+.design-more:hover span { background: linear-gradient(rgba(var(--accent-rgb), 0.24), rgba(var(--accent-rgb), 0.24)), rgb(var(--panel-rgb)); }
+.design-more:focus-visible { outline: none; }
+.design-more:focus-visible span { outline: 2px solid var(--gold); outline-offset: 2px; }
+.design-fewer { position: sticky; bottom: 0.3rem; display: grid; justify-items: center; margin-top: 0.5rem; pointer-events: none; }
+.design-fewer button { pointer-events: auto; }
+.design-actions { display: flex; gap: 0.35rem; margin-top: 0.5rem; }
 .design-find { margin-top: 0.4rem; }
 .design-found { max-height: 12rem; overflow-y: auto; margin-top: 0.4rem; }
 .design-found h4 { margin: 0.6rem 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
-.hud-design .design-shuffle { padding: 0.15rem 0.7rem; font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.design-ui .design-shuffle { padding: 0.15rem 0.7rem; font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .design-patterns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.3rem; margin-bottom: 0.5rem; }
 .design-patterns button { display: grid; justify-items: center; gap: 0.2rem; padding: 0.3rem 0.1rem; font-size: 0.68rem; line-height: 1.1; }
 .design-patterns canvas { width: 45px; height: 45px; max-width: 90%; border-radius: 4px; image-rendering: pixelated; }
