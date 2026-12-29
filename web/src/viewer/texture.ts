@@ -11,6 +11,7 @@ export const PATTERNS = {
   layers: "Layers",
   chunks: "Chunks",
   rise: "From below",
+  along: "Side to side",
 } as const;
 export type Pattern = keyof typeof PATTERNS;
 
@@ -91,7 +92,30 @@ const VALUE: Record<Pattern, (x: number, y: number, z: number, size: number, see
   layers: (x, y, z, size, seed) => smooth(0.5, at(y, size / 2) + 2 * smooth(at(x, size * 3), 0.5, at(z, size * 3), seed + 1), 0.5, seed),
   chunks: (x, y, z, size, seed) => chunk(at(x, size), at(y, size), at(z, size), seed),
   rise: (x, y, z, size, seed) => -y + size * 2 * cloud(at(x, size), at(y, size), at(z, size), seed),
+  // The wander is the same all along a row, so a single row of blocks keeps its colors in order.
+  along: (x, y, z, size, seed) => x + size * 2 * cloud(0.5, at(y, size), at(z, size), seed),
 };
+
+/** How many blocks these cells reach along each axis. */
+function reach(cells: ArrayLike<number>, width: number, length: number): { x: number; y: number; z: number } {
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < cells.length; i++) {
+    const at = [cells[i] % width, Math.floor(cells[i] / (width * length)), Math.floor(cells[i] / width) % length];
+    for (let axis = 0; axis < 3; axis++) {
+      low[axis] = Math.min(low[axis], at[axis]);
+      high[axis] = Math.max(high[axis], at[axis]);
+    }
+  }
+  const [x, y, z] = high.map((end, axis) => (cells.length ? end - low[axis] + 1 : 0));
+  return { x, y, z };
+}
+
+/** Too low for a gradient to rise through, and longer than it is high: a row, a floor or a low wall. */
+export function isFlat(cells: ArrayLike<number>, width: number, length: number): boolean {
+  const { x, y, z } = reach(cells, width, length);
+  return y < MIN_STEPS && Math.max(x, z) > y;
+}
 
 /**
  * Which block each cell gets: 0 for the block itself, then 1 and up for `mix`. The shares hold for the cells as a
@@ -106,9 +130,14 @@ export function textureCells(cells: ArrayLike<number>, width: number, length: nu
   const size = Math.max(1, texture.size);
   const layer = width * length;
   const values = new Float64Array(cells.length);
+  const far = pattern === "along" ? reach(cells, width, length) : null;
+  // Side to side runs the longer way, from the west or the north.
+  const turned = far !== null && far.z > far.x;
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
-    values[i] = VALUE[pattern](cell % width, Math.floor(cell / layer), Math.floor(cell / width) % length, size, seed * 7919);
+    const x = cell % width;
+    const z = Math.floor(cell / width) % length;
+    values[i] = VALUE[pattern](turned ? z : x, Math.floor(cell / layer), turned ? x : z, size, seed * 7919);
   }
   if (grit > 0 && pattern !== "speckle") {
     const sorted = values.slice().sort();
@@ -139,15 +168,32 @@ export function shares(texture: Texture): number[] {
   return weights.map((weight) => (total ? Math.round((weight / total) * 100) : 0));
 }
 
-/** Full blocks that the catalog lists as shapes of their own. */
-const FULL = /^(solid|grass_block|mycelium|concrete_powder|packed_ice|blue_ice)$/;
+/** Shapes that fill their whole space, so any of them can stand among the others. */
+const FULL = new RegExp(`^(${[
+  "solid", "grass_block", "mycelium", "concrete_powder", "packed_ice", "blue_ice", "ice", "crimson_nylium", "warped_nylium", "soul_sand", "mud",
+  "lodestone", "glowstone", "sea_lantern", "shroomlight", "froglight", "redstone_lamp", "magma_block", "jack_o_lantern", "carved_pumpkin", "bulb",
+  "crafting_table", "cartography_table", "fletching_table", "smithing_table", "loom", "barrel", "furnace", "jukebox", "note_block", "chiseled_bookshelf",
+  "bee_nest", "beehive", "honeycomb_block", "sponge", "wet_sponge", "(brain|bubble|fire|horn|tube)_coral_block", "(brown|red)_mushroom_block", "mushroom_stem",
+  "budding_amethyst", "sculk_catalyst", "reinforced_deepslate", "bedrock", "respawn_anchor", "creaking_heart", "suspicious_(sand|gravel)", "mangrove_roots",
+  "(deepslate_)?redstone_ore", "redstone_block", "target", "tnt", "dispenser", "observer", "crafter", "(chiseled_|polished_|potent_)?sulfur",
+].join("|")})$`);
+const isFull = (block: SwapBlock | undefined) => FULL.test(shapeOf(block?.family));
 
-/** Blocks that can be mixed into `from`: its own shape, or any full block for a full one. */
-export function mixable(catalog: SwapCatalog, from: string): SwapBlock[] {
-  const source = catalog.blocks.get(from);
-  if (!source || source.twoCells) return [];
+/** Blocks that take the place of `shown` neatly: its own shape, or any full block for a full one. Doors and beds keep to their own kind. */
+export function mixable(catalog: SwapCatalog, shown: string): SwapBlock[] {
+  const source = catalog.blocks.get(shown);
+  if (!source) return [];
+  const all = [...catalog.blocks.values()];
+  if (source.twoCells) return all.filter((block) => block.family === source.family);
   const shape = shapeOf(source.family);
-  return [...catalog.blocks.values()].filter((block) => shapeOf(block.family) === shape || (FULL.test(shape) && FULL.test(shapeOf(block.family))));
+  return all.filter((block) => !block.twoCells && (shapeOf(block.family) === shape || (isFull(source) && isFull(block))));
+}
+
+/** Every other block that can still stand there. */
+export function otherShapes(catalog: SwapCatalog, shown: string): SwapBlock[] {
+  if (catalog.blocks.get(shown)?.twoCells) return [];
+  const fits = new Set(mixable(catalog, shown));
+  return [...catalog.blocks.values()].filter((block) => !block.twoCells && !fits.has(block));
 }
 
 /** Blocks that look good together, from the plainest to the one that stands out most. */
@@ -166,25 +212,200 @@ export const PALETTES: { id: string; name: string; blocks: string[] }[] = [
   { id: "worn-wood", name: "Worn wood", blocks: ["spruce_planks", "stripped_spruce_wood", "dark_oak_planks", "oak_planks"] },
   { id: "frost", name: "Frost", blocks: ["snow_block", "white_concrete", "calcite", "packed_ice"] },
   { id: "nether", name: "Nether", blocks: ["netherrack", "nether_bricks", "cracked_nether_bricks", "red_nether_bricks"] },
+  { id: "carved-stone", name: "Carved stone", blocks: ["lodestone", "chiseled_stone_bricks", "stone_bricks", "smooth_stone"] },
+  { id: "obsidian", name: "Obsidian", blocks: ["obsidian", "crying_obsidian", "blackstone", "polished_blackstone"] },
+  { id: "end", name: "The End", blocks: ["end_stone", "end_stone_bricks", "cobblestone", "purpur_block"] },
+  { id: "glow", name: "Glow", blocks: ["glowstone", "shroomlight", "ochre_froglight", "pearlescent_froglight"] },
 ];
 
+/**
+ * Runs of color, whatever the blocks are made of: light to dark, or through the hues. Chosen by the average color of
+ * each block, from ones that stay put: nothing that falls, melts or does something when powered.
+ */
+export const GRADIENTS: { id: string; name: string; blocks: string[] }[] = [
+  { id: "color-white-to-black", name: "White to black", blocks: ["white_wool", "white_concrete", "smooth_stone", "stone", "cyan_terracotta", "gray_wool", "blackstone", "black_concrete"] },
+  { id: "color-warm-grays", name: "Warm grays", blocks: ["quartz_bricks", "pale_oak_planks", "light_gray_wool", "light_gray_concrete", "acacia_wood", "soul_soil", "black_terracotta"] },
+  { id: "color-cool-grays", name: "Cool grays", blocks: ["white_concrete", "clay", "andesite", "polished_tuff", "cyan_terracotta", "gray_concrete", "polished_blackstone_bricks"] },
+  { id: "color-blush-to-gray", name: "Blush to gray", blocks: ["pale_oak_planks", "white_terracotta", "light_gray_terracotta", "soul_soil", "gray_wool", "polished_blackstone_bricks"] },
+  { id: "color-cream-to-cocoa", name: "Cream to cocoa", blocks: ["quartz_bricks", "sandstone", "stripped_birch_wood", "stripped_jungle_wood", "dirt", "brown_wool", "brown_terracotta", "black_terracotta"] },
+  { id: "color-honey", name: "Honey", blocks: ["smooth_sandstone", "cut_sandstone", "stripped_birch_wood", "stripped_oak_wood", "oak_planks", "spruce_planks", "brown_concrete", "dark_oak_planks"] },
+  { id: "color-terracotta", name: "Terracotta", blocks: ["white_terracotta", "terracotta", "stripped_acacia_wood", "red_terracotta", "stripped_mangrove_wood", "brown_terracotta", "black_terracotta"] },
+  { id: "color-reds", name: "Reds", blocks: ["stripped_cherry_wood", "pink_terracotta", "red_terracotta", "red_wool", "red_concrete", "nether_wart_block", "red_nether_bricks", "nether_bricks"] },
+  { id: "color-oranges", name: "Oranges", blocks: ["smooth_sandstone", "shroomlight", "orange_wool", "orange_concrete", "cut_red_sandstone", "orange_terracotta", "brown_wool", "brown_terracotta"] },
+  { id: "color-yellows", name: "Yellows", blocks: ["ochre_froglight", "end_stone", "yellow_wool", "yellow_concrete", "honeycomb_block", "yellow_terracotta", "oak_planks", "spruce_planks"] },
+  { id: "color-greens", name: "Greens", blocks: ["end_stone", "sulfur", "lime_wool", "lime_concrete", "moss_block", "green_wool", "green_concrete", "green_terracotta"] },
+  { id: "color-sage", name: "Sage", blocks: ["calcite", "light_gray_wool", "light_gray_concrete", "lime_terracotta", "green_terracotta", "gray_terracotta"] },
+  { id: "color-mint-to-pine", name: "Mint to pine", blocks: ["verdant_froglight", "prismarine_bricks", "waxed_oxidized_copper", "waxed_oxidized_cut_copper", "warped_planks", "dark_prismarine", "gray_concrete"] },
+  { id: "color-teals", name: "Teals", blocks: ["verdant_froglight", "prismarine_bricks", "stripped_warped_hyphae", "cyan_wool", "cyan_concrete", "warped_planks", "sculk"] },
+  { id: "color-sky-blues", name: "Sky blues", blocks: ["snow_block", "white_wool", "packed_ice", "blue_ice", "light_blue_wool", "light_blue_concrete", "lapis_block"] },
+  { id: "color-blues", name: "Blues", blocks: ["packed_ice", "blue_ice", "light_blue_concrete", "lapis_block", "blue_wool", "blue_concrete", "obsidian"] },
+  { id: "color-midnight", name: "Midnight", blocks: ["lapis_block", "blue_wool", "blue_concrete", "blue_terracotta", "sculk", "obsidian", "black_concrete"] },
+  { id: "color-purples", name: "Purples", blocks: ["pearlescent_froglight", "purpur_block", "amethyst_block", "purple_wool", "purple_concrete", "blue_terracotta", "obsidian"] },
+  { id: "color-pinks", name: "Pinks", blocks: ["smooth_quartz", "cherry_planks", "stripped_cherry_wood", "pink_wool", "pink_concrete", "magenta_terracotta", "crimson_planks", "cherry_wood"] },
+  { id: "color-magentas", name: "Magentas", blocks: ["cherry_planks", "pink_wool", "magenta_wool", "magenta_concrete", "purple_wool", "purple_concrete", "obsidian"] },
+  { id: "color-sunset", name: "Sunset", blocks: ["yellow_wool", "honeycomb_block", "orange_wool", "stripped_acacia_wood", "stripped_crimson_hyphae", "purple_concrete", "blue_terracotta", "obsidian"] },
+  { id: "color-sunrise", name: "Sunrise", blocks: ["ochre_froglight", "smooth_sandstone", "shroomlight", "stripped_cherry_wood", "pink_wool", "purpur_block", "amethyst_block", "light_blue_concrete"] },
+  { id: "color-desert-dusk", name: "Desert dusk", blocks: ["smooth_sandstone", "stripped_birch_wood", "honeycomb_block", "waxed_copper_block", "stripped_acacia_wood", "red_terracotta", "crimson_planks", "cherry_wood"] },
+  { id: "color-fire", name: "Fire", blocks: ["ochre_froglight", "yellow_wool", "honeycomb_block", "orange_concrete", "red_wool", "nether_wart_block", "red_nether_bricks", "black_concrete"] },
+  { id: "color-lava-rock", name: "Lava rock", blocks: ["honeycomb_block", "orange_concrete", "stripped_acacia_wood", "red_wool", "crimson_hyphae", "nether_bricks", "coal_block"] },
+  { id: "color-autumn", name: "Autumn", blocks: ["yellow_wool", "yellow_concrete", "orange_wool", "resin_bricks", "orange_terracotta", "red_terracotta", "netherrack", "gray_terracotta"] },
+  { id: "color-forest", name: "Forest", blocks: ["bamboo_planks", "lime_wool", "lime_concrete", "moss_block", "green_wool", "green_terracotta", "dark_oak_wood", "black_terracotta"] },
+  { id: "color-olive", name: "Olive", blocks: ["smooth_sandstone", "sandstone", "sulfur_bricks", "lime_terracotta", "green_concrete", "green_terracotta", "dark_oak_wood"] },
+  { id: "color-gold-to-emerald", name: "Gold to emerald", blocks: ["yellow_wool", "bamboo_planks", "lime_wool", "lime_concrete", "moss_block", "green_wool", "dark_prismarine"] },
+  { id: "color-moss-to-stone", name: "Moss to stone", blocks: ["lime_concrete", "moss_block", "lime_terracotta", "mossy_cobblestone", "stone", "polished_tuff", "deepslate"] },
+  { id: "color-ocean", name: "Ocean", blocks: ["verdant_froglight", "prismarine_bricks", "stripped_warped_hyphae", "cyan_concrete", "lapis_block", "blue_concrete", "obsidian"] },
+  { id: "color-lagoon", name: "Lagoon", blocks: ["ochre_froglight", "smooth_sandstone", "prismarine", "prismarine_bricks", "stripped_warped_hyphae", "cyan_concrete", "warped_planks", "lapis_block"] },
+  { id: "color-ice-cave", name: "Ice cave", blocks: ["snow_block", "white_wool", "packed_ice", "blue_ice", "light_blue_concrete", "lapis_block", "blue_terracotta"] },
+  { id: "color-northern-lights", name: "Northern lights", blocks: ["lime_wool", "waxed_oxidized_copper", "cyan_wool", "light_blue_concrete", "lapis_block", "purple_concrete", "blue_terracotta", "obsidian"] },
+  { id: "color-mermaid", name: "Mermaid", blocks: ["verdant_froglight", "prismarine_bricks", "light_blue_wool", "blue_ice", "amethyst_block", "magenta_wool", "pink_wool"] },
+  { id: "color-lavender", name: "Lavender", blocks: ["pearlescent_froglight", "clay", "purpur_block", "light_blue_terracotta", "blue_terracotta", "gray_wool"] },
+  { id: "color-cherry-blossom", name: "Cherry blossom", blocks: ["snow_block", "stripped_pale_oak_wood", "cherry_planks", "pink_wool", "pink_concrete", "magenta_terracotta", "purple_terracotta", "netherrack"] },
+  { id: "color-cotton-candy", name: "Cotton candy", blocks: ["pink_wool", "cherry_planks", "pearlescent_froglight", "clay", "packed_ice", "light_blue_wool"] },
+  { id: "color-berry", name: "Berry", blocks: ["pink_wool", "pink_concrete", "pink_terracotta", "stripped_crimson_hyphae", "crimson_planks", "cherry_wood", "obsidian"] },
+  { id: "color-peach-to-plum", name: "Peach to plum", blocks: ["smooth_sandstone", "shroomlight", "stripped_cherry_wood", "pink_concrete", "magenta_terracotta", "purple_terracotta", "cherry_wood"] },
+  { id: "color-copper-to-verdigris", name: "Copper to verdigris", blocks: ["shroomlight", "waxed_copper_block", "waxed_exposed_copper", "waxed_weathered_cut_copper", "waxed_oxidized_copper", "stripped_warped_hyphae", "warped_wart_block"] },
+  { id: "color-rust-to-teal", name: "Rust to teal", blocks: ["orange_wool", "cut_red_sandstone", "orange_terracotta", "coarse_dirt", "acacia_wood", "warped_planks", "cyan_wool"] },
+  { id: "color-red-to-blue", name: "Red to blue", blocks: ["red_wool", "pink_terracotta", "magenta_terracotta", "purple_terracotta", "purple_concrete", "blue_wool", "lapis_block", "light_blue_concrete"] },
+  { id: "color-rainbow", name: "Rainbow", blocks: ["red_wool", "orange_wool", "yellow_wool", "lime_wool", "waxed_oxidized_copper", "light_blue_concrete", "purple_wool", "magenta_wool"] },
+  { id: "color-pastel-rainbow", name: "Pastel rainbow", blocks: ["pink_wool", "stripped_cherry_wood", "smooth_sandstone", "end_stone", "verdant_froglight", "packed_ice", "purpur_block"] },
+];
+
+/** A palette someone saved: every block in it and how much of each. */
+export type SavedPalette = { name: string; blocks: { id: string; weight: number }[] };
+
 /** The same material as stairs, a slab and so on: stone_bricks makes stone_brick_stairs. */
-const inShape = (block: string, shape: string) => (shape === "solid" ? block : `${block.replace(/(brick|tile)s$/, "$1").replace(/_planks$/, "")}_${shape}`);
+const inShape = (block: string, shape: string) => `${block.replace(/(brick|tile)s$/, "$1").replace(/_(planks|block)$/, "")}_${shape}`;
 
-export type PaletteOffer = { id: string; name: string; blocks: string[] };
-
-/** The palettes that have something to mix into `from` (shown as `base`), the ones made for that block first. */
-export function palettesFor(catalog: SwapCatalog, from: string, base = from): PaletteOffer[] {
-  const can = new Set(mixable(catalog, from).map((block) => block.id));
-  const shape = shapeOf(catalog.blocks.get(from)?.family);
-  const offers = PALETTES.map(({ id, name, blocks }) => {
-    const ids = blocks.map((block) => `minecraft:${FULL.test(shape) ? block : inShape(block, shape)}`).filter((block) => can.has(block));
-    return { id, name, own: ids.includes(base), blocks: ids.filter((block) => block !== base) };
-  }).filter((offer) => offer.blocks.length > 0);
-  return offers.sort((a, b) => Number(b.own) - Number(a.own)).map(({ id, name, blocks }) => ({ id, name, blocks }));
+/** The full block a shaped one is made of: stone_brick_stairs is stone_bricks. */
+function material(catalog: SwapCatalog, block: SwapBlock): string | undefined {
+  const stem = block.id.replace(new RegExp(`_${shapeOf(block.family)}$`), "");
+  return [stem, `${stem}s`, `${stem}_planks`, `${stem}_block`].find((id) => id !== block.id && isFull(catalog.blocks.get(id)));
 }
 
-/** The texture with a palette's blocks in place of its own, less of each one further along. */
+/** `id`, or the same material in the shape of `shown`; undefined when there is no such block. */
+function fitted(catalog: SwapCatalog, id: string, shown: string, fits: Set<string>): string | undefined {
+  if (fits.has(id)) return id;
+  const block = catalog.blocks.get(id);
+  if (!block) return undefined;
+  const full = isFull(block) ? id : material(catalog, block);
+  if (!full) return undefined;
+  const target = catalog.blocks.get(shown);
+  const to = isFull(target) ? full : inShape(full, shapeOf(target?.family));
+  return fits.has(to) ? to : undefined;
+}
+
+/** Fewer colors than this is not much of a gradient. */
+const MIN_STEPS = 4;
+
+/** A palette on offer. A saved one or a gradient brings its own amounts, `base` being how much of the block itself stays. */
+export type PaletteOffer = { id: string; name: string; blocks: string[]; weights?: number[]; base?: number; saved?: true; gradient?: true };
+
+/** Someone's own palette for `shown`, in its shape where there is one. */
+function savedOffer(catalog: SwapCatalog, palette: SavedPalette, shown: string, fits: Set<string>): PaletteOffer | null {
+  const known = palette.blocks.filter(({ id }) => catalog.blocks.has(id));
+  let rows = known.flatMap(({ id, weight }) => {
+    const to = fitted(catalog, id, shown, fits);
+    return to ? [{ id: to, weight }] : [];
+  });
+  // No block of it comes in this shape, so it goes in as it was saved.
+  if (!rows.length && !catalog.blocks.get(shown)?.twoCells) rows = known.filter(({ id }) => !catalog.blocks.get(id)!.twoCells);
+  const amounts = inOrder(rows, shown);
+  return amounts && { id: `own:${palette.name}`, name: palette.name, ...amounts, saved: true };
+}
+
+/** Amounts to mix into `shown` that keep the order of `rows`. The block itself is always first in a texture, so when it
+ *  belongs further along it is mixed in there like the rest. Null with nothing else to mix. */
+function inOrder(rows: { id: string; weight: number }[], shown: string): Pick<PaletteOffer, "blocks" | "weights" | "base"> | null {
+  const amounts = new Map<string, number>();
+  for (const { id, weight } of rows) amounts.set(id, (amounts.get(id) ?? 0) + weight);
+  const first = rows[0]?.id === shown;
+  const base = first ? amounts.get(shown)! : 0;
+  if (first) amounts.delete(shown);
+  if (![...amounts.keys()].some((id) => id !== shown)) return null;
+  return { blocks: [...amounts.keys()], weights: [...amounts.values()], base };
+}
+
+/** A gradient for `shown`, in its shape where enough of the blocks have one. */
+function gradientOffer(catalog: SwapCatalog, { id, name, blocks }: (typeof GRADIENTS)[number], shown: string, fits: Set<string>): PaletteOffer | null {
+  const ids = [...new Set(blocks.flatMap((block) => fitted(catalog, `minecraft:${block}`, shown, fits) ?? []))];
+  const amounts = ids.length >= MIN_STEPS ? inOrder(ids.map((to) => ({ id: to, weight: 2 })), shown) : null;
+  return amounts && { id, name, ...amounts, gradient: true };
+}
+
+/** The palettes that have something to mix into `shown`: someone's own, then the ones made for that block, then the rest, then gradients. */
+export function palettesFor(catalog: SwapCatalog, shown: string, saved: SavedPalette[] = []): PaletteOffer[] {
+  const fits = new Set(mixable(catalog, shown).map((block) => block.id));
+  const offers = PALETTES.map(({ id, name, blocks }) => {
+    const ids = blocks.flatMap((block) => fitted(catalog, `minecraft:${block}`, shown, fits) ?? []);
+    return { id, name, own: ids.includes(shown), blocks: ids.filter((block) => block !== shown) };
+  }).filter((offer) => offer.blocks.length > 0);
+  return [
+    ...saved.flatMap((palette) => savedOffer(catalog, palette, shown, fits) ?? []),
+    ...offers.sort((a, b) => Number(b.own) - Number(a.own)).map(({ id, name, blocks }) => ({ id, name, blocks })),
+    ...GRADIENTS.flatMap((gradient) => gradientOffer(catalog, gradient, shown, fits) ?? []),
+  ];
+}
+
+/** The texture with a palette's blocks in place of its own: in the amounts saved, or less of each one further along. */
 export function withPalette(texture: Texture, palette: PaletteOffer): Texture {
-  return { ...texture, base: 5, mix: palette.blocks.slice(0, MAX_MIX).map((id, i) => ({ id, weight: Math.max(1, 3 - i) })) };
+  const { blocks, weights, base = 5 } = palette;
+  if (weights) return { ...texture, base, mix: blocks.map((id, i) => ({ id, weight: weights[i] })) };
+  return { ...texture, base, mix: blocks.slice(0, MAX_MIX).map((id, i) => ({ id, weight: Math.max(1, 3 - i) })) };
+}
+
+/** What a texture on `shown` saves as: the blocks that show at all. */
+export function toPalette(name: string, shown: string, texture: Texture): SavedPalette {
+  return { name, blocks: [{ id: shown, weight: texture.base }, ...texture.mix].filter(({ weight }) => weight > 0) };
+}
+
+const PALETTES_KEY = "stamp-book:palettes";
+
+export function readPalettes(storage: Pick<Storage, "getItem"> = localStorage): SavedPalette[] {
+  try {
+    const list: unknown = JSON.parse(storage.getItem(PALETTES_KEY) ?? "[]");
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((item): SavedPalette[] => {
+      if (typeof item?.name !== "string" || !Array.isArray(item.blocks)) return [];
+      const blocks = item.blocks.filter((row: { id?: unknown; weight?: unknown } | null) => typeof row?.id === "string" && typeof row.weight === "number" && row.weight > 0);
+      return blocks.length ? [{ name: item.name, blocks }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function writePalettes(list: SavedPalette[], storage: Pick<Storage, "setItem"> = localStorage): void {
+  try {
+    storage.setItem(PALETTES_KEY, JSON.stringify(list));
+  } catch {
+    /* keeps them for this visit */
+  }
+}
+
+const HIDDEN_KEY = "stamp-book:palettes-deleted";
+
+/** Ids of the ready-made palettes someone deleted. */
+export function readDeleted(storage: Pick<Storage, "getItem"> = localStorage): string[] {
+  try {
+    const list: unknown = JSON.parse(storage.getItem(HIDDEN_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeDeleted(ids: string[], storage: Pick<Storage, "setItem"> = localStorage): void {
+  try {
+    storage.setItem(HIDDEN_KEY, JSON.stringify(ids));
+  } catch {
+    /* keeps them for this visit */
+  }
+}
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const findPalette = (list: SavedPalette[], name: string) => list.find((palette) => sameName(palette.name, name));
+
+/** The list with this palette first or, if its name is taken, in that one's place. */
+export function putPalette(list: SavedPalette[], palette: SavedPalette): SavedPalette[] {
+  return findPalette(list, palette.name) ? list.map((other) => (sameName(other.name, palette.name) ? palette : other)) : [palette, ...list];
 }

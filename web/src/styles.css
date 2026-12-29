@@ -752,6 +752,7 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .hud-layout button span { font-size: 0.95rem; font-weight: 400; }
+.hud-layout button b { font-weight: inherit; }
 .hud-layout button:hover { color: var(--text); background: rgba(var(--fg-rgb), 0.08); }
 .hud-layout button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.14); }
 .hud-sort {
@@ -780,6 +781,11 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
 .hud-sort:hover, .hud-sort:focus-visible { border-color: rgba(var(--fg-rgb), 0.35); color: var(--text); }
 .hud-sort option { color: var(--text); }
 .has-sort .hud-layout { flex-basis: 54%; }
+/* Just icons: the switch takes only the room it needs. */
+:root:not([data-names="on"]) .hud-layout { flex: 0 0 auto; }
+:root:not([data-names="on"]) .hud-layout button { flex: 0 0 2.2rem; min-width: 0; }
+:root:not([data-names="on"]) .hud-layout button b { display: none; }
+:root:not([data-names="on"]) .has-sort .hud-sort { flex: 1 1 0%; }
 .has-sort .hud-sort {
   flex-basis: 46%;
   margin-left: 0.4rem;
@@ -968,8 +974,6 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   margin: 0 0.15rem;
   border-left: 1px solid rgba(var(--fg-rgb), 0.15);
 }
-.toolbar-extras { display: inline-flex; gap: 6px; }
-.toolbar-extras button { padding: 0.35rem; border-radius: 50%; }
 
 /* Panels: softer shadow and focus rings that follow the theme. */
 .hud-left, .hud-library, .hud-materials, .hud-settings {
@@ -1035,6 +1039,8 @@ h2.collapsible-head { display: flex; align-items: center; min-height: var(--hud-
   font-size: 0.85rem;
   line-height: 1.4;
 }
+.dialog-switch { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.dialog-switch input { accent-color: var(--gold); }
 .dialog-section h3 {
   margin: 12px 0 6px;
   font-size: 0.75rem;
@@ -1083,7 +1089,10 @@ kbd {
   pointer-events: none;
 }
 #camera-root > * { pointer-events: auto; }
-@container (max-width: 760px) {
+/* Names are asked for (viewer/buttonNames.ts), and shown where they fit on one row. */
+:root:not([data-names="on"]) .camera-toolbar button > span { display: none; }
+:root:not([data-names="on"]) .camera-toolbar button { padding: 0.4rem; }
+@container (max-width: 830px) {
   .camera-toolbar button > span { display: none; }
   .camera-toolbar button { padding: 0.4rem; }
 }
@@ -1273,6 +1282,31 @@ kbd {
   margin: 0.45rem 0.45rem 0 0;
 }
 .hud-library-foot[hidden] { display: none; }
+/* Theme, shortcuts and credits: over the bottom row of the Stamps panel, and in the same spot when it is folded. */
+.hud-corner {
+  position: absolute;
+  left: calc(0.75rem + 1px);
+  bottom: calc(0.5rem + 1px);
+  z-index: 5;
+  display: flex;
+  gap: 0.3rem;
+}
+.hud-corner button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(var(--fg-rgb), 0.15);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.hud-corner button:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
+.hud-library.collapsed ~ .hud-corner button { background: var(--panel); }
+.hud-library-foot { padding-left: 7.1rem; }
+.hud-library .hud-share-bar { margin-bottom: 2.4rem; }
 .hud-share-toggle {
   display: grid;
   place-items: center;
@@ -1699,7 +1733,7 @@ kbd {
 
 .hud-library-foot { gap: 0.35rem; }
 
-/* The Book: the stamps full screen, a page at a time, with the one you are on open large beside them. */
+/* The Book: the stamps full screen in one scroll, with the one you are on open large beside them. */
 .book-view {
   position: fixed;
   inset: 0;
@@ -1738,18 +1772,36 @@ kbd {
 .book-layout button:first-child { border-radius: 7px 0 0 7px; }
 .book-layout button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 .book-layout button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.18); border-color: var(--gold); color: var(--gold); }
-.book-pager { display: inline-flex; align-items: center; gap: 0.4rem; margin-left: auto; }
-.book-pager button { width: 2.1rem; padding: 0.3rem 0; font-size: 1.1rem; line-height: 1; }
-.book-page-no { min-width: 11rem; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.book-count { min-width: 6rem; margin-left: auto; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.book-photos { display: inline-flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.book-photos[hidden] { display: none; }
+.book-photos.working { border-color: var(--gold); color: var(--gold); }
+.book-head .hud-size { flex: 0 1 12rem; min-width: 9rem; margin-right: 0; }
+.book-head .hud-size button { height: auto; padding: 0.2rem 0; border: 0; background: transparent; }
+.book-head .hud-size input { padding: 0; border: 0; background: transparent; }
 .book-filters { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .book-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 32vw, 460px);
-  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr) 1.1rem var(--facing, clamp(300px, 32vw, 460px));
 }
-.book-pages { min-width: 0; min-height: 0; overflow: hidden; }
+/* Room at the edges for the ring around the stamp in focus. */
+.book-pages { min-width: 0; min-height: 0; margin: -4px 0 0 -4px; padding: 4px; overflow: hidden auto; scrollbar-gutter: stable; overflow-anchor: none; }
+.book-divider { position: relative; cursor: col-resize; touch-action: none; outline: none; }
+.book-divider::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 3.5rem;
+  border-radius: 2px;
+  background: rgba(var(--fg-rgb), 0.28);
+  transform: translate(-50%, -50%);
+  transition: height 0.15s ease, background 0.15s ease;
+}
+.book-divider:is(:hover, .dragging, :focus-visible)::before { height: 7rem; background: var(--gold); }
 .book-grid {
   display: grid;
   gap: 12px;
@@ -1758,6 +1810,7 @@ kbd {
 .book-tile,
 .book-row {
   position: relative;
+  scroll-margin: 6px;
   display: flex;
   min-width: 0;
   padding: 0;
@@ -1770,7 +1823,7 @@ kbd {
   cursor: pointer;
   transition: border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
 }
-.book-tile { flex-direction: column; }
+.book-tile { flex-direction: column; overflow: hidden; }
 .book-tile:hover, .book-row:hover { border-color: rgba(var(--fg-rgb), 0.35); }
 .book-tile.focus, .book-row.focus {
   border-color: var(--gold);
@@ -1807,8 +1860,8 @@ kbd {
 }
 .book-facts { display: block; padding: 0 0.5rem 0.35rem; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-star { position: absolute; top: 6px; right: 8px; color: var(--gold); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
-.book-grid.as-list .book-row { height: 92px; align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
-.book-grid.as-list .book-pic { flex: 0 0 90px; height: 90px; border-radius: 9px 0 0 9px; }
+.book-grid.as-list .book-row { height: var(--row); align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
+.book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); border-radius: 9px 0 0 9px; }
 .book-row-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
 .book-row-text b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-row-line {
@@ -1837,6 +1890,8 @@ kbd {
   background: var(--thumb-bg) center / cover no-repeat;
 }
 .book-shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: min(100%, 40vh); margin: 6px auto 0.6rem; }
+/* Once you size the details, the picture grows with them. */
+.book-body.sized :is(.book-shot, .book-shots) { width: min(100%, 70vh); }
 .book-shots button {
   padding: 0;
   border: 1px solid var(--line);
@@ -1885,7 +1940,8 @@ kbd {
   border-radius: 4px;
 }
 @media (max-width: 820px) {
-  .book-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .book-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; gap: 1.1rem; }
+  .book-divider { display: none; }
   .book-facing { max-height: 40vh; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1964,6 +2020,7 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 /* One line of a fixed height: the layer squares under it must stay put while someone drags over them. */
 .save-line { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; height: 1.5rem; font-size: 0.8rem; }
 .save-changes { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-note { margin: 0 0 0.4rem; color: var(--gold); }
 .hud-save:not(.changed) .save-changes { color: var(--muted); }
 .save-line button { flex: 0 0 auto; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
 .save-form .save-cut:not([hidden]) { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
@@ -2051,19 +2108,37 @@ button.save-as { padding: 0.15rem 0.6rem; font-size: 0.8rem; white-space: nowrap
 .design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }
 .design-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: 0.35rem; }
 .design-palettes button { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
-.design-icons { display: flex; }
+.design-icons { display: flex; align-items: center; }
+.design-icons small { padding-left: 0.2rem; color: var(--muted); }
+.design-groups h4 { margin: 0.6rem 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
+.design-groups h4:first-child { margin-top: 0; }
+/* A gradient shows a slice of each block, side by side. */
+.design-strip { display: flex; width: 100%; height: 24px; overflow: hidden; border-radius: 4px; }
+.design-strip > span { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; }
+.design-strip .item-icon { position: absolute; top: 0; left: 50%; width: 24px; height: 24px; margin-left: -12px; transform: scale(1.8); }
+/* Any palette can be deleted. */
+.design-own { position: relative; display: grid; }
+.design-own [data-forget] { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; padding: 0; border-color: transparent; background: rgba(var(--panel-rgb), 0.85); color: var(--muted); line-height: 1; opacity: 0; }
+.design-own:is(:hover, :focus-within) [data-forget] { opacity: 1; }
+@media (hover: none) { .design-own [data-forget] { opacity: 1; } }
+.hud-design .design-undo { padding: 0.05rem 0.5rem; font-size: 0.78rem; }
+.design-name { display: flex; gap: 0.35rem; margin-top: 0.5rem; }
+.design-name input { flex: 1 1 auto; min-width: 0; }
+.design-name button { flex: 0 0 auto; padding: 0.3rem 0.6rem; font-size: 0.82rem; }
+.design-name [type="submit"] { border-color: var(--gold); color: var(--gold); }
 .design-mix { display: grid; gap: 0.15rem; margin-top: 0.6rem; }
 .design-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 2.6rem 1.6rem; align-items: center; gap: 0.5rem; }
 .design-row label { display: grid; font-size: 0.78rem; line-height: 1.2; }
 .design-row b { font-size: 0.8rem; text-align: right; color: var(--gold); }
 .design-row button { width: 1.6rem; height: 1.6rem; padding: 0; line-height: 1; }
 .hud-design input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
-.design-add, .design-remove { width: 100%; margin-top: 0.5rem !important; padding: 0.35rem; font-size: 0.82rem !important; }
+.design-add, .design-keep, .design-remove { width: 100%; margin-top: 0.5rem !important; padding: 0.35rem; font-size: 0.82rem !important; }
 .hud-design .design-more { padding: 0.3rem 0; border: none; background: none; font-size: 0.78rem; color: var(--gold); }
 .design-find { margin-top: 0.4rem; }
-.design-find .swap-grid { max-height: 12rem; overflow-y: auto; margin-top: 0.4rem; }
+.design-found { max-height: 12rem; overflow-y: auto; margin-top: 0.4rem; }
+.design-found h4 { margin: 0.6rem 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
 .hud-design .design-shuffle { padding: 0.15rem 0.7rem; font-size: 0.78rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.design-patterns { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.3rem; margin-bottom: 0.5rem; }
+.design-patterns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.3rem; margin-bottom: 0.5rem; }
 .design-patterns button { display: grid; justify-items: center; gap: 0.2rem; padding: 0.3rem 0.1rem; font-size: 0.68rem; line-height: 1.1; }
 .design-patterns canvas { width: 45px; height: 45px; max-width: 90%; border-radius: 4px; image-rendering: pixelated; }
 .design-slider { display: grid; grid-template-columns: 6rem 1fr; align-items: center; gap: 0.5rem; min-height: 1.7rem; font-size: 0.82rem; }

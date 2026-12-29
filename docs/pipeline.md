@@ -15,6 +15,7 @@ Copy `stamp.config.example.json` to `stamp.config.json` and set:
 
 - `minecraftJar`: the client jar the tools read block models, textures and item names from. Your own copy; it is never committed. Without it the newest jar in the usual launcher folders is used.
 - `gameProfile` (optional): the game folder holding `mods/` and `schematics/`. Used to install the mod and read item icons the mod dumps in game.
+- `voiceProfiles` (optional): the game folders that also get every stamp made with **Save as**, with its picture and a spoken name for BuildPrint Voice.
 - `sources` (optional): paths for sources kept outside `import/`.
 
 `npm run stamp -- doctor` checks all of this, and says when a build is due (after a pull, for example).
@@ -36,6 +37,9 @@ Our own stamps, made from code, in dependency order (`--list` shows it):
 3. `circuit_ports.py`: ports, signals and bench tests written into each circuit's `stamp.json`, and the voice pack.
 4. `silver_call*.py`, `silver_row_tubes.py`, `sculk_bays.py`: brewer variants built on an imported brewer (skipped when the base brewer is not in the library).
 5. `brewer_setup.py`: setup steps and block notes for every brewer.
+6. `gradient_rows.py`: one row of blocks for each color gradient in the Design tab, in the Color Gradients category.
+7. `trees.py`: seventeen kinds of tree in three sizes, in the Trees category. The yellow, orange and red poplar leaves need a 26.4 `minecraftJar`.
+8. `wild_trees.py`: the same kinds with uneven outlines, drawn block for block in `tree_outlines.txt`. The file shows each tree from the south; change a letter there and generate again.
 
 These rewrite their stamps. Run them after changing a generator, not routinely.
 
@@ -46,7 +50,9 @@ These rewrite their stamps. Run them after changing a generator, not routinely.
 | previews | `render_ingame_preview.py --library --only-stale` | `build/library/.../preview_0..3.png` (four views, in-game look) | stamps whose schematic is newer than its previews |
 | thumbnails | `make_thumbs.py` | `build/library/.../thumb.webp` (128 px) | thumbnails older than their preview |
 | catalog | `shopping_list.py --all` | `web/public/catalog.json`, `guides/`, and `materials.json` for stamps that have none | stamps whose files changed (`stamp_cache.py`) |
-| web assets | `export_web_assets.py` | `web/public/mc-assets/` (block atlas, item icons) | everything (fast) |
+| web assets | `export_web_assets.py` | `web/public/mc-assets/` (block atlas with smaller copies for distance, one file of models and light per block, item icons) | everything (fast) |
+
+How much light each block gives off, dims and stops is in the game's code, not in its data files, so it is kept in `tools/block_light.json`. After a Minecraft update, run `tools/block_light.py` to ask the new game for it again (needs Java 25).
 
 `--category redstone` limits previews and thumbnails to one category; `--only catalog` runs one step; `--force` redraws everything. Rendering the whole library from scratch takes hours; after that, builds only touch what changed.
 

@@ -4,6 +4,7 @@ Machine-specific paths, read from stamp.config.json at the repo root (git-ignore
     {
       "minecraftJar": "C:/.../versions/26.2/26.2.jar",    # or STAMP_MC_JAR
       "gameProfile": "C:/.../profiles/Survival with Audrey",      # or STAMP_GAME_PROFILE
+      "voiceProfiles": ["C:/.../profiles/Survival with Audrey"],  # or STAMP_VOICE_PROFILES, split by ;  optional
       "resourcePack": "Redstone Tweaks 2.5.6.zip"                 # or STAMP_RESOURCE_PACK; optional
     }
 
@@ -84,6 +85,21 @@ def minecraft_jar() -> Path:
 def game_profile() -> Path | None:
     """The game folder (a launcher profile) that holds mods/, schematics/ and schematic-stamp/, if configured."""
     return _setting("STAMP_GAME_PROFILE", "gameProfile")
+
+
+def voice_profiles() -> list[Path]:
+    """The game folders that get a copy of every stamp made with "Save as", for BuildPrint Voice to list."""
+    if "STAMP_VOICE_PROFILES" in os.environ:
+        values = os.environ["STAMP_VOICE_PROFILES"].split(";")
+    else:
+        values = load().get("voiceProfiles") or []
+        values = values if isinstance(values, list) else [values]
+    return [Path(os.path.expandvars(os.path.expanduser(str(value).strip()))) for value in values if str(value).strip()]
+
+
+def photo_profile() -> Path | None:
+    """The game folder whose shaders and resource packs photos of stamps are taken with (tools/photos.py)."""
+    return _setting("STAMP_PHOTO_PROFILE", "photoProfile")
 
 
 def profile_dir(name: str) -> Path | None:

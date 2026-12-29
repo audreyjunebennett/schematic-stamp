@@ -302,5 +302,24 @@ class McBlockModelTests(unittest.TestCase):
         self.assertAlmostEqual(red, 0.3)
         self.assertEqual((green, blue), (0.0, 0.0))
 
+    def test_only_leaves_the_game_tints_are_tinted(self) -> None:
+        def tint(tree: str) -> tuple:
+            return self.assets.bake_quads(f"minecraft:{tree}_leaves[distance=1,persistent=true,waterlogged=false]")[0]["tint"]
+
+        self.assertEqual(tint("cherry"), (1.0, 1.0, 1.0))
+        self.assertEqual(tint("pale_oak"), (1.0, 1.0, 1.0))
+        self.assertEqual(tint("oak"), tint("jungle"))
+        self.assertEqual(len({tint("oak"), tint("spruce"), tint("birch"), tint("cherry")}), 4)
+
+    def test_flowers_and_torches_are_shaded_as_if_they_look_up(self) -> None:
+        for state in ("minecraft:poppy", "minecraft:torch"):
+            quads = self.assets.bake_quads(state)
+            self.assertEqual({quad["shade"] for quad in quads}, {1.0}, state)
+            self.assertTrue(all(quad["flat"] for quad in quads), state)
+        stone = self.assets.bake_quads("minecraft:stone")
+        self.assertEqual(sorted({quad["shade"] for quad in stone}), [0.5, 0.6, 0.8, 1.0])
+        self.assertFalse(any(quad["flat"] for quad in stone))
+
+
 if __name__ == "__main__":
     unittest.main()

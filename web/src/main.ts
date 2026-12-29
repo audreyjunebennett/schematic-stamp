@@ -21,6 +21,7 @@ import { initScene, startLoop } from "./viewer/scene";
 import {
   applySliceMask,
   disposeSchematic,
+  lightGround,
   lastLoadPhases,
   loadMcAssets,
   loadSchematicMesh,
@@ -49,11 +50,14 @@ import {
   type SwapChoice,
   type SwapSource,
 } from "./viewer/blockSwap";
-import { mixable, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
+import { isFlat, mixable, otherShapes, palettesFor, type Texture, type TextureChoice } from "./viewer/texture";
 import { mountSlicesPanel } from "./viewer/slicesPanel";
 import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
+import { namesShown, restoreNames, showNames } from "./viewer/buttonNames";
+import { createPrettyView } from "./viewer/prettyView";
+import { isPretty } from "./viewer/daylight";
 import { bindSceneTheme, getTheme, onThemeChange, toggleTheme } from "./viewer/theme";
 
 const world = document.getElementById("world")!;
@@ -61,13 +65,21 @@ const hudRoot = document.getElementById("hud-root")!;
 const cameraRoot = document.getElementById("camera-root")!;
 const statusEl = document.getElementById("status")!;
 
+restoreNames();
 const ctx = initScene(world);
 const RULERS_KEY = "schematic-stamp-rulers";
 const rulers = createRulers(ctx.scene, ctx.renderer, localStorage.getItem(RULERS_KEY) === "on", getTheme());
 onThemeChange((theme) => rulers.setTheme(theme));
 const NUMBERS_KEY = "schematic-stamp-numbers";
 const redstoneLabels = createRedstoneLabels(ctx.scene, localStorage.getItem(NUMBERS_KEY) !== "off");
+const PRETTY_KEY = "schematic-stamp-pretty";
+const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.target);
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
+  prettyOn: localStorage.getItem(PRETTY_KEY) === "on",
+  onPrettyToggle(on) {
+    view.toggle(on);
+    localStorage.setItem(PRETTY_KEY, on ? "on" : "off");
+  },
   numbersOn: redstoneLabels.enabled(),
   onNumbersToggle(on) {
     redstoneLabels.setEnabled(on);
@@ -87,7 +99,7 @@ let listView: ListView = "visibility";
 /** The block clicked in the view: it stays outlined and described, whatever the pointer passes over, until let go. */
 let heldBlock: { x: number; y: number; z: number } | null = null;
 bindSceneTheme(ctx.scene, ctx.ground);
-startLoop(ctx);
+const renderLoop = startLoop(ctx, view);
 
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
@@ -149,8 +161,10 @@ if (import.meta.env.DEV) {
         swaps: Object.fromEntries(Object.entries(swaps).map(([from, swap]) => [from, swap.to])),
         textures,
         rulers: rulers.enabled(),
+        pretty: isPretty(),
         hiddenBlocks: loaded ? [...new Set(loaded.volume.palette.filter((_, i) => hiddenPalette[i]).map(itemIdFromState))] : [],
         sliceRebuilds,
+        frames: renderLoop.frames(),
         gpu: { geometries: ctx.renderer.info.memory.geometries, textures: ctx.renderer.info.memory.textures },
         heapMB: (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
           ? Math.round((performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize / 1048576)
@@ -280,18 +294,21 @@ function showLists(stamp: Stamp): void {
     stampId: stamp.id,
     blockName: (id) => swapBlocks.blocks.get(id)?.name ?? titleCaseId(id),
     mixable: (id) => mixable(swapBlocks, id),
+    otherShapes: (id) => otherShapes(swapBlocks, id),
+    palettes: (id, saved) => palettesFor(swapBlocks, id, saved),
     items: sources.flatMap((source) => {
       const { id, cells, held } = source;
       const swap = swaps[id] ?? { to: id };
-      if (!cells.length || mixable(swapBlocks, id).length < 2) return [];
-      const texture = textures[id] ?? null;
+      if (!cells.length) return [];
+      // The latest, which may be newer than what is drawn: the panel goes on from it.
+      const texture = ownTextures.get(stamp.id)?.[id] ?? null;
       return {
         id,
         shown: { id: swap.to, name: swapBlocks.blocks.get(swap.to)?.name ?? titleCaseId(id) },
         count: cells.length + (swap.held ? held.length : 0),
         held: swap.held ? 0 : held.length,
+        flat: isFlat(cells, original.width, original.length),
         texture,
-        palettes: palettesFor(swapBlocks, id, swap.to),
         warnings: [...new Set(texture?.mix.flatMap((other) => swapWarnings(original, source, { to: other.id }, swapBlocks).map((text) => text.replace(/^This (block )?/, `${swapBlocks.blocks.get(other.id)?.name}: this $1`))) ?? [])],
       };
     }),
@@ -365,6 +382,10 @@ function resetSwaps(): void {
   void applySwaps();
 }
 
+function castShadows(from: NonNullable<typeof loaded>): void {
+  view.castFrom(from.display, from.volume.palette.includes("minecraft:water") || from.volume.palette.some((state) => state.startsWith("minecraft:water[")));
+}
+
 function refreshRedstoneLabels(): void {
   redstoneLabels.set(loaded?.volume ?? null, loaded?.mesh ?? null, hiddenVoxel);
 }
@@ -376,10 +397,12 @@ function scheduleSliceRebuild(): void {
     const state = slices?.state();
     if (!loaded || !assetsReady || !state) return;
     applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
+    castShadows(loaded);
     sliceRebuilds++;
     refreshRedstoneLabels();
     clearHover();
     syncVisibility();
+    renderLoop.requestRender();
   });
 }
 
@@ -575,7 +598,7 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     loaded = next;
     ({ sources, swaps, textures } = drawn!);
     hiddenPalette = hiddenStates(next.volume.palette, blockFilter);
-    if (initial !== assetsReady) refreshAppearance();
+    if (initial !== assetsReady) void refreshAppearance().catch(console.warn);
     viewingId = stamp.id;
     markOutline.set([], null, null, null);
     settingsOutline.set([], null, null, null);
@@ -588,6 +611,9 @@ async function viewStamp(stamp: Stamp): Promise<void> {
     syncVisibility();
     showSettingsOutline();
     ctx.scene.add(next.group);
+    renderLoop.requestRender();
+    lightGround(next);
+    castShadows(next);
     refreshRedstoneLabels();
     rulers.set({ ...next.volume, center: next.mesh.center, min: next.mesh.min });
     const focus = schematicFocus(next.mesh);
@@ -611,7 +637,7 @@ function foldPanel(selector: string): void {
   document.querySelector<HTMLButtonElement>(`${selector} .panel-fold`)?.click();
 }
 
-/** Theme, hotkey help and credits buttons on the camera toolbar, and every keyboard shortcut. */
+/** Theme, hotkey help and credits buttons in the bottom left corner, and every keyboard shortcut. */
 function mountShortcutsAndExtras(): void {
   const bindings: Hotkey[] = [
     { group: "Camera", keys: ["A"], match: ["a"], label: "Rotate left 45°", run: () => camera.act("left") },
@@ -641,6 +667,8 @@ function mountShortcutsAndExtras(): void {
     { group: "Panels", keys: ["4"], match: ["4"], label: "Fold or open block info", run: () => foldPanel(".hud-info") },
     { group: "Panels", keys: ["5"], match: ["5"], label: "Open the Design tab: mix blocks in a pattern", run: () => hud?.openListView("design") },
     { group: "Panels", keys: ["L"], match: ["l"], label: "Next tab: visibility, list, block setup, design", run: () => hud?.toggleListView() },
+    { group: "Look", keys: ["P"], match: ["p"], label: "Pretty: sun shadows, glowing lamps, shiny water and glass", run: () => camera.togglePretty() },
+    { group: "Look", keys: ["M"], match: ["m"], label: "Names on the buttons, or just icons", run: () => showNames(!namesShown()) },
     { group: "Look", keys: ["T"], match: ["t"], label: "Switch light / dark mode", run: toggleTheme },
     { group: "Look", keys: ["?"], match: ["?"], label: "Show these shortcuts", run: () => help.toggle() },
     { group: "Look", keys: ["I"], match: ["i"], label: "About & credits", run: () => about.toggle() },
@@ -650,11 +678,12 @@ function mountShortcutsAndExtras(): void {
   const about = mountAbout();
   void blockAssets.then((ready) => about.setTextures(ready.assets.packName)).catch(() => {});
 
-  camera.extras.innerHTML = `
+  const corner = hudRoot.querySelector<HTMLElement>(".hud-corner")!;
+  corner.innerHTML = `
     <button type="button" data-extra="theme"></button>
     <button type="button" data-extra="help" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts (?)">${icon("keyboard")}</button>
     <button type="button" data-extra="about" title="About & credits (I)" aria-label="About and credits (I)">${icon("info")}</button>`;
-  const themeBtn = camera.extras.querySelector<HTMLButtonElement>('[data-extra="theme"]')!;
+  const themeBtn = corner.querySelector<HTMLButtonElement>('[data-extra="theme"]')!;
   const syncThemeButton = () => {
     const bright = getTheme() === "bright";
     themeBtn.innerHTML = icon(bright ? "moon" : "sun");
@@ -664,8 +693,8 @@ function mountShortcutsAndExtras(): void {
   syncThemeButton();
   onThemeChange(syncThemeButton);
   themeBtn.addEventListener("click", toggleTheme);
-  camera.extras.querySelector('[data-extra="help"]')!.addEventListener("click", () => help.toggle());
-  camera.extras.querySelector('[data-extra="about"]')!.addEventListener("click", () => about.toggle());
+  corner.querySelector('[data-extra="help"]')!.addEventListener("click", () => help.toggle());
+  corner.querySelector('[data-extra="about"]')!.addEventListener("click", () => about.toggle());
 
   installHotkeys(bindings);
   document.addEventListener("keydown", (event) => {
@@ -690,7 +719,7 @@ async function main(): Promise<void> {
     onRowHover,
     onListView,
     { filter: blockFilter, onChange: onBlocksChanged },
-    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks, textures) : []) },
+    { pick: pickSwap, held: holdSwap, texture: setTexture, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks, ownTextures.get(viewingId)) : []) },
     { onSave: saveShown, onUndo: undoChanges },
   );
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
@@ -709,13 +738,20 @@ async function main(): Promise<void> {
   }).catch(console.warn);
 }
 
-function refreshAppearance(): void {
-  if (!loaded || !assetsReady) return;
+/** Draw the open build with the newest block models. */
+async function refreshAppearance(): Promise<void> {
+  const target = loaded;
+  const ready = assetsReady;
+  if (!target || !ready) return;
+  await loadModels(ready.assets, target.volume.palette);
+  if (loaded !== target || assetsReady !== ready) return;
   clearHover();
-  for (const material of loaded.display.material as THREE.MeshBasicMaterial[]) {
-    material.map = assetsReady.texture;
+  for (const material of target.display.material as THREE.MeshBasicMaterial[]) {
+    material.map = ready.texture;
   }
-  applySliceMask(loaded, assetsReady.assets, hiddenVoxel);
+  applySliceMask(target, ready.assets, hiddenVoxel);
+  castShadows(target);
+  renderLoop.requestRender();
 }
 
 /** Draw with block models exported since the page opened; the ones already loaded stay if the new ones can't be read. */
@@ -726,7 +762,7 @@ async function reloadBlockModels(): Promise<void> {
   if (loaded) await loadModels(next.assets, loaded.volume.palette);
   assetsReady = next;
   swapBlocks = swapCatalog(next.assets);
-  refreshAppearance();
+  await refreshAppearance();
   before.texture.dispose();
 }
 import.meta.hot?.on("stamp:block-models", () => void reloadBlockModels().catch(console.warn));
