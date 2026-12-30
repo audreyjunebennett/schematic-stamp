@@ -728,7 +728,7 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
   const palette = page.locator('[aria-label="Materials"] [data-palette]').first();
   await palette.click();
   await expect(palette).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#hud-save")).toContainText("textured");
+  await expect(page.locator("#hud-changes")).toContainText("textured");
   await expect.poll(kinds).toBeGreaterThan(before);
 
   const [from] = Object.keys(await made());
@@ -918,7 +918,7 @@ test("design: a stamp saved right after a change is saved with it", async ({ pag
     await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
   };
   await palettes.first().click();
-  await expect(page.locator("#hud-save")).toContainText("textured");
+  await expect(page.locator("#hud-changes")).toContainText("textured");
   await page.locator("#hud-save-new").click();
   await save(1);
   // Another palette, and saved before the build can be drawn again.
@@ -998,12 +998,20 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
 
   // Offered only while some layers are hidden and the rest hold blocks.
   await expect(save).toBeHidden();
+  const size = page.locator("#hud-materials-meta");
+  await expect(size).toBeVisible();
+  // From the layout, not the screen: the panel may still be opening.
+  const top = () => page.locator("#hud-materials .list-tabs").evaluate((tabs: HTMLElement) => tabs.offsetTop);
+  const before = await top();
   await square(0).click({ modifiers: ["Alt"] });
   await expect(save).toBeVisible();
+  // What changed takes the place of the size, so the squares stay put under the pointer.
+  await expect(size).toBeHidden();
+  expect(await top()).toBe(before);
   await page.locator("#hud-slice-all").click();
   await expect(save).toBeHidden();
   for (let i = 0; i < height; i++) await square(i).click();
-  await expect(page.locator("#hud-save")).toContainText("nothing to save");
+  await expect(page.locator("#hud-changes")).toContainText("nothing to save");
   await expect(save).toBeHidden();
   await page.locator("#hud-slice-all").click();
 
@@ -1399,7 +1407,8 @@ test("pretty: the P key or its button changes the light, survives a reload, and 
   const picture = async () => {
     await page.mouse.move(700, 880);
     await page.waitForTimeout(700);
-    return (await page.locator("#world canvas").screenshot()).toString("base64");
+    // The view alone: a thumbnail in the panel over it may still be loading.
+    return (await page.locator("#world canvas").screenshot({ style: "#hud-root, #camera-root { visibility: hidden !important; }" })).toString("base64");
   };
   const plain = await picture();
   await page.keyboard.press("p");
@@ -1439,4 +1448,38 @@ test("pretty: a page that starts with it on still shows the build after switchin
   await page.keyboard.press("p");
   expect(await picture()).toBe(plain);
   expect(problems).toEqual([]);
+});
+
+test("block panel: the block is drawn as the view draws it, follows Pretty, and leaves the view alone", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const world = async () => {
+    await page.waitForTimeout(700);
+    return (await page.locator("#world canvas").screenshot({ style: "#hud-root, #camera-root { visibility: hidden !important; }" })).toString("base64");
+  };
+  await page.mouse.move(700, 880);
+  const before = await world();
+  await page.locator("#hud-visible-list li", { hasText: "Redstone Lamp" }).first().hover();
+  const picture = page.locator("#hud-info-body canvas.block-picture");
+  await expect(picture).toBeVisible();
+  const look = () => picture.evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    let filled = 0;
+    let light = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200) { filled++; light += data[i] + data[i + 1] + data[i + 2]; }
+    return { filled: filled / (data.length / 4), light: light / filled };
+  });
+  const plain = await look();
+  expect(plain.filled).toBeGreaterThan(0.3);
+  expect(plain.filled).toBeLessThan(0.95);
+  // All of it can be seen without scrolling.
+  const [panel, box] = [await page.locator("#hud-info").boundingBox(), await picture.boundingBox()];
+  expect(box!.y + box!.height).toBeLessThanOrEqual(panel!.y + panel!.height);
+  await page.keyboard.press("p");
+  await expect.poll(async () => (await look()).light).toBeGreaterThan(plain.light * 1.05);
+  await page.keyboard.press("p");
+  await expect.poll(async () => (await look()).light).toBe(plain.light);
+  await page.mouse.move(700, 880);
+  expect(await world()).toBe(before);
+  expect(errors).toEqual([]);
 });

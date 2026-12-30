@@ -56,6 +56,7 @@ import { icon } from "./icons/icons";
 import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
 import { namesShown, restoreNames, showNames } from "./viewer/buttonNames";
+import { createBlockPictures } from "./viewer/blockPicture";
 import { createPrettyView } from "./viewer/prettyView";
 import { isPretty } from "./viewer/daylight";
 import { bindSceneTheme, getTheme, onThemeChange, toggleTheme } from "./viewer/theme";
@@ -74,10 +75,14 @@ const NUMBERS_KEY = "schematic-stamp-numbers";
 const redstoneLabels = createRedstoneLabels(ctx.scene, localStorage.getItem(NUMBERS_KEY) !== "off");
 const PRETTY_KEY = "schematic-stamp-pretty";
 const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.target);
+/** Side of the picture in the Block panel. */
+const BLOCK_PICTURE = 84;
+const blockPictures = createBlockPictures(ctx.renderer, () => assetsReady);
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
   prettyOn: localStorage.getItem(PRETTY_KEY) === "on",
   onPrettyToggle(on) {
     view.toggle(on);
+    paintBlockPicture();
     localStorage.setItem(PRETTY_KEY, on ? "on" : "off");
   },
   numbersOn: redstoneLabels.enabled(),
@@ -455,11 +460,29 @@ function blockInfoHtml(x: number, y: number, z: number, count = 1): string {
       : `<span>X <b>${x}</b></span><span>Y <b>${y}</b></span><span>Z <b>${z}</b></span>${heldBlock ? `<span class="info-held" title="Right-click, or click empty space, to let go">Selected</span>` : ""}`;
   return (
     `<div class="info-pos">${where}</div>` +
-    `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
+    `<div class="info-block"><canvas class="item-icon" data-item-icon="${escHtml(itemId)}" data-block-state="${escHtml(state)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas><div><b>${escHtml(itemName(itemId))}</b><code>${escHtml(state.replace(/^minecraft:/, ""))}</code></div></div>` +
     list("Setup", settings) +
     list("Holds", held) +
     list("Notes", notes)
   );
+}
+
+function showInfo(html: string): void {
+  hud?.showBlockInfo(html);
+  paintBlockPicture();
+}
+
+/** Draw the block described as the 3D view draws it; without a model for it, the game's icon stays. */
+function paintBlockPicture(): void {
+  const canvas = document.querySelector<HTMLCanvasElement>("#hud-info-body [data-block-state]");
+  if (!canvas) return;
+  const pixels = Math.round(BLOCK_PICTURE * Math.min(2, window.devicePixelRatio || 1));
+  if (blockPictures.paint(canvas, canvas.dataset.blockState!, pixels)) {
+    // The lists paint every icon again when they change.
+    canvas.removeAttribute("data-item-icon");
+    canvas.classList.add("block-picture");
+    canvas.style.width = canvas.style.height = `${BLOCK_PICTURE}px`;
+  }
 }
 
 /** Blocks a hovered list row stands for: every block of that item, or every block with that setting. */
@@ -491,7 +514,7 @@ function onRowHover(row: ListRowHover | null): void {
   markOutline.set(cells, loaded?.volume ?? null, assetsReady?.assets ?? null, loaded?.mesh ?? null);
   if (!cells.length || !loaded || heldBlock) return;
   const { width, length } = loaded.volume;
-  hud?.showBlockInfo(blockInfoHtml(...cellXyz(cells[0], width, length), cells.length));
+  showInfo(blockInfoHtml(...cellXyz(cells[0], width, length), cells.length));
 }
 
 /** Select a block, or none. Its layers are marked, and zooming in brings it to the middle. */
@@ -523,7 +546,7 @@ function showBlock(hit: VoxelHit): void {
   const held = loaded.volume.contents?.get(idxXyz(hit.x, hit.y, hit.z, loaded.volume.width, loaded.volume.length));
   hud.highlightMaterial(itemIdFromState(hit.state), blockSettingLabels(hit.state, held, itemName));
   hoverOutline.set(hit, assetsReady?.assets ?? null, loaded.mesh, heldBlock !== null);
-  hud.showBlockInfo(blockInfoHtml(hit.x, hit.y, hit.z));
+  showInfo(blockInfoHtml(hit.x, hit.y, hit.z));
 }
 
 /** The block under the pointer, or null. */
@@ -761,6 +784,7 @@ async function reloadBlockModels(): Promise<void> {
   forgetModels();
   if (loaded) await loadModels(next.assets, loaded.volume.palette);
   assetsReady = next;
+  blockPictures.forget();
   swapBlocks = swapCatalog(next.assets);
   await refreshAppearance();
   before.texture.dispose();

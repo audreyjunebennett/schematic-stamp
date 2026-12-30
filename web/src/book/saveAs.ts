@@ -22,13 +22,13 @@ function takeSavedNote(): { stampId: string; note: string } | null {
 }
 
 /**
- * Saving the open stamp as a new one while it differs from its file: `saveButton` beside its title, and `root`
- * under the title with what changed, a way back, and the name box. The line stays when nothing has changed, so
- * hiding a layer never moves the squares below it mid-drag. Returns the function that tells it the changes.
+ * Saving the open stamp as a new one while it differs from its file: `row` says what changed, with a way back and the
+ * save button, and `root` has the name box. The row lies over the stamp's size and shows instead of it, so hiding a
+ * layer never moves the squares below it mid-drag. Returns the function that tells it the changes.
  */
-export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { onSave, onUndo }: SaveAsOptions): (changes: StampChanges | null) => void {
+export function mountSaveAs(root: HTMLElement, row: HTMLElement, { onSave, onUndo }: SaveAsOptions): (changes: StampChanges | null) => void {
+  row.innerHTML = `<span class="save-changes" role="status"></span><button type="button" id="hud-save-undo" title="Show the stamp as built, with every layer">Undo all</button><button type="button" class="save-as" id="hud-save-new" aria-expanded="false" aria-controls="hud-save" title="Keep this version as a stamp of its own" hidden>Save as</button>`;
   root.innerHTML = `
-    <p class="save-line"><span class="save-changes" role="status"></span><button type="button" id="hud-save-undo" title="Show the stamp as built, with every layer">Undo all</button></p>
     <p class="meta saved-note" role="status" hidden></p>
     <form class="save-form" hidden>
       <label for="hud-save-name">Name for the new stamp</label>
@@ -39,8 +39,9 @@ export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { 
       <p class="meta" role="status"></p>
     </form>`;
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const line = $(".save-changes");
-  const undoButton = $<HTMLButtonElement>("#hud-save-undo");
+  const line = row.querySelector<HTMLElement>(".save-changes")!;
+  const undoButton = row.querySelector<HTMLButtonElement>("#hud-save-undo")!;
+  const saveButton = row.querySelector<HTMLButtonElement>("#hud-save-new")!;
   const form = $<HTMLFormElement>("form");
   const nameBox = $<HTMLInputElement>("#hud-save-name");
   const cutRow = $(".save-cut");
@@ -119,7 +120,7 @@ export function mountSaveAs(root: HTMLElement, saveButton: HTMLButtonElement, { 
     root.hidden = !next;
     noteLine.hidden = !saved || next?.stampId !== saved.stampId || changed;
     noteLine.textContent = noteLine.hidden ? "" : saved!.note;
-    root.classList.toggle("changed", changed);
+    row.parentElement!.classList.toggle("changed", changed);
     undoButton.hidden = !changed;
     saveButton.hidden = !changed || Boolean(problem);
     line.textContent = line.title = problem || (next && changed ? changesText(next) : "As built");

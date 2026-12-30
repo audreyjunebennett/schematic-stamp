@@ -16,7 +16,7 @@ export type LoadedSchematic = {
   original: SchematicVolume;
 };
 
-function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferGeometry {
+export function geometryFromArrays(mesh: MeshArrays, origin: MeshArrays): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
   geometry.setAttribute("uv", new THREE.BufferAttribute(mesh.uvs, 2));

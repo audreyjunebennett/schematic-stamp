@@ -880,7 +880,7 @@ export function mountStampHud(
     if (filteredId !== shownId) blockFilter.clear();
     filteredId = shownId;
     showPanel(panel);
-    title.textContent = stamp.name;
+    title.textContent = title.title = stamp.name;
     const copies = buildsOf(stamp);
     const total = shownMaterials(stamp).reduce((sum, row) => sum + (row.count || 0), 0);
     meta.textContent = stamp.size ? `Size ${stamp.size} · ${total} items` : `${total} items`;
@@ -1592,12 +1592,14 @@ export function mountStampHud(
       <div class="hud-materials-head">
         <h2 id="hud-materials-title">Select a stamp</h2>
         <div class="stamp-about">
-          <p class="about-line"><span class="meta" id="hud-materials-meta"></span><span class="meta credit" id="hud-materials-credit" hidden></span></p>
+          <div class="about-row">
+            <p class="about-line"><span class="meta" id="hud-materials-meta"></span><span class="meta credit" id="hud-materials-credit" hidden></span></p>
+            <p class="save-line" id="hud-changes"></p>
+          </div>
           <p class="meta in-collections" id="hud-in-collections" hidden></p>
           <dl class="stamp-facts" id="hud-facts" hidden></dl>
         </div>
         <span class="head-actions">
-          <button type="button" class="save-as" id="hud-save-new" aria-expanded="false" aria-controls="hud-save" title="Keep this version as a stamp of its own" hidden>Save as</button>
           <button type="button" class="star collect" id="hud-collect" title="Put it in a collection (C)" aria-label="Put it in a collection">${icon("folderPlus", 20)}</button>
           <button type="button" class="star" id="hud-star" aria-pressed="false">${icon("star", 20)}</button>
         </span>
@@ -1669,7 +1671,7 @@ export function mountStampHud(
   });
   /** Kept to draw again once the block pictures arrive. */
   let designInfo: DesignInfo | null = null;
-  const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-save-new")!, saving);
+  const setChanges = mountSaveAs(root.querySelector("#hud-save")!, root.querySelector("#hud-changes")!, saving);
   async function saveAsNew(stampId: string, name: string, layers?: KeptLayers): Promise<void> {
     const stamp = byId.get(stampId);
     if (!stamp) return;
