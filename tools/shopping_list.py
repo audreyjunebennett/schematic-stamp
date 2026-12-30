@@ -27,6 +27,7 @@ import shutil
 from pathlib import Path
 
 from photos import photos_of
+from shapes import shape_with, shapes
 from stamp_cache import StampCache
 from stamp_origin import OURS, stamp_sources
 
@@ -375,9 +376,11 @@ def write_catalog_json(
     stamps: list[dict],
     sources: dict[str, dict] | None = None,
     stamp_source: dict[str, str] | None = None,
+    shape_of: dict[str, str] | None = None,
 ) -> None:
     """Viewer index; the viewer fetches /library/<category>/<id>/materials.json on select.
-    With sources, each stamp carries "src" (a key of the top-level "sources") for Share mode."""
+    With sources, each stamp carries "src" (a key of the top-level "sources") for Share mode.
+    Stamps that are one build in other blocks carry the same "shape" (tools/shapes.py)."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for record in stamps:
@@ -386,11 +389,70 @@ def write_catalog_json(
             row["src"] = stamp_source[record["id"]]
         if photos := photos_of(DEFAULT_LIBRARY / record["category"] / record["id"]):
             row["photos"] = photos
+        if shape_of and record["id"] in shape_of:
+            row["shape"] = shape_of[record["id"]]
         rows.append(row)
     payload: dict = {"categories": categories, "stamps": rows}
     if sources:
         payload["sources"] = sources
     out_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def replace_json(path: Path, data: dict) -> None:
+    """Write a file the viewer may be reading, in one go. Windows refuses that while another program has the file
+    open, which the viewer's server can for as long as it runs; then it is written over where it is."""
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    fresh = path.with_suffix(".tmp")
+    fresh.write_text(text, encoding="utf-8")
+    try:
+        fresh.replace(path)
+    except PermissionError:
+        path.write_text(text, encoding="utf-8")
+        fresh.unlink()
+
+
+def add_saved_stamp(stamp_dir: Path, original: Path, web_catalog: Path = WEB_CATALOG, jar: Path = DEFAULT_JAR) -> bool:
+    """Put one stamp saved from another in the viewer's catalog and block search, where a full build would put it.
+
+    That takes a second, and going through the whole library half a minute. The printable guides wait for the next
+    full build. False when there is no catalog this can be added to, so it has to be built."""
+    blocks_json = web_catalog.with_name("blocks.json")
+    try:
+        catalog = json.loads(web_catalog.read_text(encoding="utf-8"))
+        search = json.loads(blocks_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    category, rows, uses = stamp_dir.parent.name, catalog["stamps"], search["uses"]
+    here = [i for i, row in enumerate(rows) if row["category"] == category]
+    old = next((rows[i] for i in here if rows[i]["id"] == original.name), None)
+    if old is None or len(uses) != len(rows) or any(rows[i]["id"] == stamp_dir.name for i in here):
+        return False
+
+    record = stamp_record(DEFAULT_GUIDES, category, stamp_dir, jar)
+    row = slim_record(record, details=True)
+    sources, stamp_source = stamp_sources(stamp_dir.parent.parent, [record])
+    row["src"] = stamp_source[record["id"]]
+    catalog["sources"] = dict(sorted({**catalog.get("sources", {}), **sources}.items()))
+    if shape := shape_with(stamp_dir, original, old.get("shape")):
+        row["shape"] = old["shape"] = shape
+
+    index = {block[0]: i for i, block in enumerate(search["blocks"])}
+    used: list[int] = []
+    for material in sorted(record["materials"], key=lambda m: -int(m["count"])):
+        block_id = str(material.get("id") or material["name"])
+        if block_id not in index:
+            index[block_id] = len(search["blocks"])
+            search["blocks"].append([block_id, str(material["name"])])
+        if index[block_id] not in used:
+            used.append(index[block_id])
+
+    # Paths sort as iter_library_stamps sorts them.
+    at = next((i for i in here if stamp_dir.with_name(rows[i]["id"]) > stamp_dir), here[-1] + 1)
+    rows.insert(at, row)
+    uses.insert(at, used)
+    replace_json(blocks_json, search)
+    replace_json(web_catalog, catalog)
+    return True
 
 
 def write_blocks_json(out_path: Path, stamps: list[dict]) -> None:
@@ -521,7 +583,7 @@ def main() -> None:
         write_catalog_js(guides_dir / "catalog.js", category_names, records, library_base)
         write_lists_html(guides_dir / "lists.html", summary)
         sources, stamp_source = stamp_sources(args.library, records)
-        write_catalog_json(WEB_CATALOG, category_names, records, sources, stamp_source)
+        write_catalog_json(WEB_CATALOG, category_names, records, sources, stamp_source, shapes(args.library, records))
         write_blocks_json(WEB_CATALOG.with_name("blocks.json"), records)
     print(f"Done: {len(records)} stamps. Open {guides_dir / 'index.html'}")
 

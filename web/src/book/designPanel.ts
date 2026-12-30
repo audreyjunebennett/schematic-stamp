@@ -1,3 +1,5 @@
+import { icon } from "../icons/icons";
+import { blockToolsHtml } from "./blockTools";
 import { searchBlocks, type SwapBlock } from "../viewer/blockSwap";
 import { findPalette, MAX_MIX, MAX_SIZE, newTexture, PATTERNS, putPalette, readDeleted, readPalettes, shares, textureCells, toPalette, withPalette, writeDeleted, writePalettes, type PaletteOffer, type Pattern, type SavedPalette, type Texture } from "../viewer/texture";
 
@@ -30,64 +32,86 @@ export type DesignPanel = {
   update: (info: DesignInfo | null) => void;
   /** Work on one of the stamp's own blocks, if it can be textured. */
   choose: (id: string) => void;
+  /** Swap the block being textured for another. */
+  swap: () => void;
 };
 
 export type DesignPanelOptions = {
   iconHtml: (blockId: string) => string;
-  /** The list or gallery switch, shared with the Visibility tab. */
-  layoutButtons: string;
+  /** The icon of a block in a gradient, which shows only a slice of it. */
+  sliceHtml: (blockId: string) => string;
+  /** Called each time the blocks were drawn, to filter them. */
+  onBlocksDrawn: () => void;
+  /** Called with whether the open stamp has anything to texture. */
+  onTexturable: (some: boolean) => void;
   /** Mix blocks into one of the stamp's own, or stop with null. */
   onTexture: (id: string, texture: Texture | null) => void;
+  /** Choose another block to stand in place of one of the stamp's own. */
+  onSwap: (own: string, shown: string) => void;
 };
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 /** Cells along each side of a pattern's picture. */
 const PICTURE = 30;
 const MAX_WEIGHT = 10;
-/** Palettes of each group shown before asking for more. */
+/** Palettes of each group shown before asking for more, and how many of the next show faded. */
 const FEW = 4;
+const PEEK = 2;
 /** Blocks of other shapes found at a time. */
 const MAX_OTHERS = 60;
 
+/** Where the parts of the Design tab go: the block being textured, what is mixed into it, and the palettes to choose from. */
+export type DesignPlaces = { blocks: HTMLElement; mix: HTMLElement; palettes: HTMLElement };
+
 /** The Design tab: choose a block, a palette to mix into it and the pattern that places it. */
-export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, onTexture }: DesignPanelOptions): DesignPanel {
-  root.innerHTML = `
-    <div class="design-scroll">
-      <section aria-label="Block to texture">
-        <h3><span class="hud-slices-title">Block to texture</span>${layoutButtons}</h3>
-        <ol id="hud-design-blocks" role="radiogroup" aria-label="Block to texture"></ol>
-        <p class="meta design-hint">Or click one in the 3D view.</p>
-      </section>
-      <section class="design-palette" aria-label="Palette">
-        <h3>Palette</h3>
-        <div class="design-groups"></div>
-        <button type="button" class="design-more design-back" hidden></button>
-        <p class="meta design-forgot" role="status" hidden></p>
-        <div class="design-mix"></div>
+export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, onBlocksDrawn, onTexturable, onTexture, onSwap }: DesignPanelOptions): DesignPanel {
+  const roots = [places.blocks, places.mix, places.palettes];
+  places.blocks.innerHTML = `
+    <h3>Block to texture</h3>
+    ${blockToolsHtml}
+    <ol id="hud-design-blocks" role="radiogroup" aria-label="Block to texture"></ol>
+    <p class="meta design-hint" hidden>Nothing in this build can be textured.</p>`;
+  places.palettes.innerHTML = `
+    <p class="meta design-forgot" role="status" hidden></p>
+    <div class="design-groups"></div>
+    <button type="button" class="design-back" hidden></button>`;
+  places.mix.innerHTML = `
+    <section aria-label="Blocks in the mix">
+      <p class="meta design-start"></p>
+      <div class="design-mix"></div>
+      <div class="design-actions">
         <button type="button" class="design-add" aria-expanded="false">Add a block</button>
-        <div class="design-find" hidden>
-          <input type="search" class="design-search" placeholder="Find a block to mix in…" aria-label="Find a block to mix in" autocomplete="off" spellcheck="false">
-          <div class="design-found"></div>
-        </div>
         <button type="button" class="design-keep" aria-expanded="false">Save as palette</button>
-        <form class="design-name" hidden>
-          <input type="text" maxlength="40" placeholder="Name this palette" aria-label="Name this palette" autocomplete="off" spellcheck="false" required>
-          <button type="submit">Save</button>
-          <button type="button" class="design-cancel">Cancel</button>
-        </form>
-        <div class="swap-warning" role="status"></div>
-      </section>
-      <section class="design-pattern" aria-label="Pattern">
-        <h3>Pattern<button type="button" class="design-shuffle" title="Same pattern, arranged another way">Shuffle</button></h3>
-        <div class="design-patterns" role="group" aria-label="Patterns">${Object.entries(PATTERNS)
-          .map(([id, name]) => `<button type="button" data-pattern="${id}" aria-pressed="false"><canvas width="${PICTURE}" height="${PICTURE}" aria-hidden="true"></canvas><span>${name}</span></button>`)
-          .join("")}</div>
-        <label class="design-slider"><span>Size</span><input type="range" data-set="size" min="1" max="${MAX_SIZE}" step="1"></label>
-        <label class="design-slider"><span>Rough edges</span><input type="range" data-set="grit" min="0" max="1" step="0.05"></label>
-        <button type="button" class="design-remove">Remove texture</button>
-      </section>
-    </div>`;
-  const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+      </div>
+      <div class="design-find" hidden>
+        <input type="search" class="design-search" placeholder="Find a block to mix in…" aria-label="Find a block to mix in" autocomplete="off" spellcheck="false">
+        <div class="design-found"></div>
+      </div>
+      <form class="design-name" hidden>
+        <input type="text" maxlength="40" placeholder="Name this palette" aria-label="Name this palette" autocomplete="off" spellcheck="false" required>
+        <button type="submit">Save</button>
+        <button type="button" class="design-cancel">Cancel</button>
+      </form>
+      <div class="swap-warning" role="status"></div>
+    </section>
+    <section class="design-pattern" aria-label="Pattern">
+      <h3>Pattern<button type="button" class="design-shuffle" title="Same pattern, arranged another way">Shuffle</button></h3>
+      <div class="design-patterns" role="group" aria-label="Patterns">${Object.entries(PATTERNS)
+        .map(([id, name]) => `<button type="button" data-pattern="${id}" aria-pressed="false"><canvas width="${PICTURE}" height="${PICTURE}" aria-hidden="true"></canvas><span>${name}</span></button>`)
+        .join("")}</div>
+      <label class="design-slider"><span>Size</span><input type="range" data-set="size" min="1" max="${MAX_SIZE}" step="1"></label>
+      <label class="design-slider"><span>Rough edges</span><input type="range" data-set="grit" min="0" max="1" step="0.05"></label>
+      <button type="button" class="design-remove">Remove texture</button>
+    </section>`;
+  const maybe = <T extends HTMLElement>(selector: string): T | null => {
+    for (const root of roots) {
+      const found = root.querySelector<T>(selector);
+      if (found) return found;
+    }
+    return null;
+  };
+  const $ = <T extends HTMLElement>(selector: string) => maybe<T>(selector)!;
+  const listen = <K extends "click" | "input">(kind: K, run: (event: HTMLElementEventMap[K]) => void) => roots.forEach((root) => root.addEventListener(kind, run));
   const find = $(".design-find");
   const search = $<HTMLInputElement>(".design-find input");
   const addButton = $<HTMLButtonElement>(".design-add");
@@ -133,25 +157,36 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     const own = item();
     $("#hud-design-blocks").innerHTML = (info?.items ?? [])
       .map(({ id, shown, count, texture }) =>
-        `<li class="${id === own?.id ? "picked" : ""}" data-design-block="${esc(id)}" data-shown="${esc(shown.id)}" role="radio" tabindex="0" aria-checked="${id === own?.id}" aria-label="${esc(shown.name)}" title="${esc(shown.name)}, ${count}${texture ? ", textured" : ""}">${iconHtml(shown.id)}<span class="count">${count}</span><span class="item-name">${esc(shown.name)}</span>${texture ? `<span class="design-mark">textured</span>` : ""}</li>`)
+        `<li class="${id === own?.id ? "picked" : ""}" data-design-block="${esc(id)}" data-shown="${esc(shown.id)}" role="radio" tabindex="0" aria-checked="${id === own?.id}" aria-label="${esc(shown.name)}" title="${esc(shown.name)}, ${count}${texture ? ", textured" : ""}">${iconHtml(shown.id)}<span class="count">${count}</span><span class="item-name">${esc(shown.name)}${shown.id === id ? "" : `<small class="was">was ${esc(info!.blockName(id))}</small>`}</span>${texture ? `<span class="design-mark">textured</span>` : ""}<button type="button" class="design-swap" data-design-swap="${esc(id)}" title="Swap ${esc(shown.name)} for another block" aria-label="Swap ${esc(shown.name)}">${icon("swap", 16)}</button></li>`)
       .join("");
+    onBlocksDrawn();
   }
 
   function renderPalettes(own: DesignItem): void {
     const offers = offersFor(own);
     const on = offerOn(own, offers);
-    const tile = (offer: PaletteOffer) => {
-      const { id, name, blocks, gradient } = offer;
-      const icons = gradient || blocks.length <= 4 ? blocks.map(iconHtml) : [...blocks.slice(0, 3).map(iconHtml), `<small>+${blocks.length - 3}</small>`];
+    const face = ({ name, blocks, gradient }: PaletteOffer) => {
+      const icons = gradient ? blocks.map(sliceHtml) : blocks.length <= 4 ? blocks.map(iconHtml) : [...blocks.slice(0, 3).map(iconHtml), `<small>+${blocks.length - 3}</small>`];
       const picture = gradient ? `<span class="design-strip">${icons.map((icon) => `<span>${icon}</span>`).join("")}</span>` : `<span class="design-icons">${icons.join("")}</span>`;
-      return `<span class="design-own"><button type="button" data-palette="${esc(id)}" aria-pressed="${offer === on}">${picture}<span>${esc(name)}</span></button><button type="button" data-forget="${esc(id)}" title="Delete ${esc(name)}" aria-label="Delete ${esc(name)}">×</button></span>`;
+      return `${picture}<span>${esc(name)}</span>`;
+    };
+    const tile = (offer: PaletteOffer) => {
+      const { id, name } = offer;
+      return `<span class="design-own"><button type="button" data-palette="${esc(id)}" aria-pressed="${offer === on}">${face(offer)}</button><button type="button" data-forget="${esc(id)}" title="Delete ${esc(name)}" aria-label="Delete ${esc(name)}">×</button></span>`;
     };
     const group = (key: string, title: string, all: PaletteOffer[]) => {
       if (!all.length) return "";
-      const open = openGroups.has(key);
-      const shown = all.filter((offer, i) => key === "own" || open || i < FEW || offer === on);
-      const more = key === "own" || all.length <= FEW ? "" : `<button type="button" class="design-more" data-group="${key}" aria-expanded="${open}">${open ? "Show fewer" : `${all.length - FEW} more`}</button>`;
-      return `<h4>${title}</h4><div class="design-palettes" role="group" aria-label="${title}">${shown.map(tile).join("")}</div>${more}`;
+      const whole = key === "own" || all.length <= FEW;
+      const open = whole || openGroups.has(key);
+      // The palette in use is always one of the few.
+      const few = on && all.indexOf(on) >= FEW ? [...all.slice(0, FEW - 1), on] : all.slice(0, FEW);
+      const shown = open ? all : few;
+      const next = all.filter((offer) => !shown.includes(offer)).slice(0, PEEK);
+      const pill = (text: string) => `<button type="button" class="design-more" data-group="${key}" aria-expanded="${open}" aria-label="${title}: ${text}"><span>${text}</span></button>`;
+      const more = whole ? "" : open
+        ? `<div class="design-fewer">${pill("Show fewer")}</div>`
+        : `<div class="design-peek"><div class="design-palettes" aria-hidden="true">${next.map((offer) => `<span class="design-ghost">${face(offer)}</span>`).join("")}</div>${pill(`${all.length - shown.length} more`)}</div>`;
+      return `<section><h4>${title}</h4><div class="design-palettes" role="group" aria-label="${title}">${shown.map(tile).join("")}</div>${more}</section>`;
     };
     $(".design-groups").innerHTML =
       group("own", "Yours", offers.filter((offer) => offer.saved)) +
@@ -225,7 +260,7 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
 
   function renderPatterns(texture: Texture): void {
     const cells = Array.from({ length: PICTURE * PICTURE }, (_, i) => i);
-    root.querySelectorAll<HTMLButtonElement>("[data-pattern]").forEach((button) => {
+    places.mix.querySelectorAll<HTMLButtonElement>("[data-pattern]").forEach((button) => {
       const pattern = button.dataset.pattern as Pattern;
       button.setAttribute("aria-pressed", String(pattern === texture.pattern));
       const which = textureCells(cells, PICTURE, 1, { ...texture, pattern });
@@ -275,20 +310,24 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
   }
 
   function render(): void {
-    const focused = root.contains(document.activeElement) ? { ...(document.activeElement as HTMLElement).dataset } : {};
+    const focused = roots.some((root) => root.contains(document.activeElement)) ? { ...(document.activeElement as HTMLElement).dataset } : {};
     draw();
     // Blocks and palettes were drawn again: keep the keyboard where it was.
-    const again = focused.designBlock ? `[data-design-block="${CSS.escape(focused.designBlock)}"]` : focused.palette ? `[data-palette="${CSS.escape(focused.palette)}"]` : "";
-    if (again) root.querySelector<HTMLElement>(again)?.focus({ preventScroll: true });
+    const again = focused.designSwap ? `[data-design-swap="${CSS.escape(focused.designSwap)}"]` : focused.designBlock ? `[data-design-block="${CSS.escape(focused.designBlock)}"]` : focused.palette ? `[data-palette="${CSS.escape(focused.palette)}"]` : "";
+    if (again) maybe(again)?.focus({ preventScroll: true });
   }
 
   function draw(): void {
     renderBlocks();
     const own = item();
-    $(".design-palette").hidden = !own;
-    $(".design-hint").textContent = !info ? "" : own ? "Or click one in the 3D view." : "Nothing in this build can be textured.";
+    if (info) onTexturable(Boolean(own));
+    $(".design-hint").hidden = !info || Boolean(own);
+    $(".block-tools").hidden = !own;
     $(".design-pattern").hidden = !own?.texture;
     if (!own) return;
+    const start = $(".design-start");
+    start.hidden = Boolean(own.texture);
+    start.textContent = `Choose a palette on the left for ${own.shown.name}, or add blocks one by one.`;
     renderPalettes(own);
     renderMix(own);
     if (own.texture) renderPatterns(own.texture);
@@ -308,16 +347,23 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     openFind(false);
     openName(false);
     render();
-    root.querySelector('[data-design-block].picked')?.scrollIntoView({ block: "nearest" });
+    maybe('[data-design-block].picked')?.scrollIntoView({ block: "nearest" });
   }
 
-  root.addEventListener("click", (event) => {
+  function swap(own = item()): void {
+    if (!own) return;
+    choose(own.id);
+    onSwap(own.id, own.shown.id);
+  }
+
+  listen("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("button, li");
     const own = item();
     if (!button || !own) return;
-    const { designBlock, palette, pattern, drop, add, forget, group } = button.dataset;
+    const { designBlock, designSwap, palette, pattern, drop, add, forget, group } = button.dataset;
     const texture = own.texture ?? newTexture();
-    if (designBlock) choose(designBlock);
+    if (designSwap) swap(info?.items.find((other) => other.id === designSwap));
+    else if (designBlock) choose(designBlock);
     else if (palette) {
       const offer = offersFor(own).find((other) => other.id === palette)!;
       // A gradient shows best from top to bottom, or along a flat build in clean steps, until another pattern is chosen.
@@ -348,18 +394,18 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     } else if (group) {
       if (!openGroups.delete(group)) openGroups.add(group);
       renderPalettes(own);
-      root.querySelector<HTMLElement>(`[data-group="${group}"]`)?.focus({ preventScroll: true });
+      maybe(`[data-group="${group}"]`)?.focus({ preventScroll: true });
     }
     else if (button.matches(".design-shuffle")) set({ seed: texture.seed + 1 });
     else if (button.matches(".design-remove")) apply(own, null);
   });
   $("#hud-design-blocks").addEventListener("keydown", (event) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>("li");
-    if (!row || (event.key !== " " && event.key !== "Enter")) return;
+    if (!row || (event.target as HTMLElement).closest("button") || (event.key !== " " && event.key !== "Enter")) return;
     event.preventDefault();
     choose(row.dataset.designBlock!);
   });
-  root.addEventListener("input", (event) => {
+  listen("input", (event) => {
     const input = event.target as HTMLInputElement;
     const texture = item()?.texture;
     if (input === search) renderFind();
@@ -381,7 +427,7 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
     nameForm.hidden = true;
     setSaved(putPalette(saved, toPalette(name, own.shown.id, own.texture)));
     keepButton.focus({ preventScroll: true });
-    root.querySelector(`[data-palette="${CSS.escape(`own:${name}`)}"]`)?.scrollIntoView({ block: "nearest" });
+    maybe(`[data-palette="${CSS.escape(`own:${name}`)}"]`)?.scrollIntoView({ block: "nearest" });
   });
   nameForm.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -410,12 +456,13 @@ export function mountDesignPanel(root: HTMLElement, { iconHtml, layoutButtons, o
         sayForgot("");
       }
       const mixBefore = item()?.texture?.mix.map(({ id }) => id).join();
-      const hadIcons = Boolean(root.querySelector(".design-row .item-sprite"));
+      const hadIcons = Boolean(maybe(".design-row :is(.item-sprite, .list-picture)"));
       info = next;
       if (!hadIcons) drawnMix = "";
       render();
       if (mixBefore !== item()?.texture?.mix.map(({ id }) => id).join()) renderFind();
     },
     choose,
+    swap: () => swap(),
   };
 }

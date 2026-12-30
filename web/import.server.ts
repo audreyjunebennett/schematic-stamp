@@ -72,6 +72,7 @@ function whereInbox(repo: string): Promise<string> {
  * - GET /import/info?category=NAME gives the inbox folder for that category (and makes it);
  * - POST /import/NAME adds an upload to a category; POST /import/category makes a new one;
  *   POST /import/swap saves a stamp with other solid blocks, or only some of its layers, as a new stamp;
+ *   POST /import/send puts a stamp in the game folders;
  * - GET /photos tells how photographing goes; POST /photos starts or stops it (tools/photos.py --web);
  * - tools/watch_stamps.py runs alongside, importing whatever is dropped in the inbox;
  * - open pages hear "stamp:catalog" whenever web/public/catalog.json changes.
@@ -141,7 +142,7 @@ export function importStamps(repo: string): Plugin {
           return;
         }
         if (busy) {
-          send(res, 409, JSON.stringify({ error: "Another import is running." }));
+          send(res, 409, JSON.stringify({ error: "Something else is being added to your stamps. Wait a moment, then try again." }));
           return;
         }
         busy = true;
@@ -150,8 +151,8 @@ export function importStamps(repo: string): Plugin {
           const reply =
             match[1] === "category"
               ? await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--new-category", String(JSON.parse(body.toString("utf8")).title ?? "")])
-              : match[1] === "swap"
-                ? await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--swap"], body)
+              : match[1] === "swap" || match[1] === "send"
+                ? await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), `--${match[1]}`], body)
                 : await runTool(repo, [path.join(repo, "tools", "add_stamps.py"), "--batch", match[1]], body);
           send(res, reply.status, reply.json);
         } catch (error) {
