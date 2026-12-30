@@ -11,7 +11,7 @@
   --muted: rgba(var(--fg-rgb), 0.55);
   --input-bg: rgba(var(--shadow-rgb), 0.35);
   --thumb-bg: #111;
-  --icon-bg: #0a0c14;
+  --icon-bg: #46536f;
 }
 :root[data-theme="bright"] {
   color-scheme: light;
@@ -25,7 +25,7 @@
   --muted: rgba(31, 39, 71, 0.6);
   --input-bg: #fff;
   --thumb-bg: #e8eef8;
-  --icon-bg: #c9d3e6;
+  --icon-bg: #8494b3;
 }
 :root {
   --panel: rgba(var(--panel-rgb), 0.92);
@@ -170,6 +170,8 @@ input, textarea, .stamp-about {
   object-fit: cover;
   display: block;
 }
+/* The last palette's picture, over the new one until that has loaded (pictureFade.ts). */
+.hud-thumb .picture-leaving { position: absolute; pointer-events: none; }
 /* A picture still waiting to load shows the empty tile, never a broken-image icon or text. */
 .hud-thumb img:not([src]) { visibility: hidden; }
 .hud-thumb:hover { border-color: rgba(var(--fg-rgb), 0.35); }
@@ -177,6 +179,30 @@ input, textarea, .stamp-about {
   box-shadow: 0 0 0 2px var(--gold);
   border-color: var(--gold);
 }
+/* A picture as a card in its tile. A build in several palettes lies on another card in the same sky blue (cardTile in shapes.ts says where). */
+.cards { --card-edge: #fff; position: relative; isolation: isolate; container-type: inline-size; }
+.cards > .card, .cards.stacked::before, .cards.stacked::after {
+  position: absolute;
+  box-sizing: border-box;
+  width: var(--card);
+  height: var(--card);
+  border: 1px solid var(--card-edge);
+  border-radius: 5px;
+  box-shadow: 0 0 0 0.5px rgba(20, 35, 80, 0.45), 0 1px 3px rgba(20, 35, 80, 0.45);
+}
+.cards > .card { left: var(--front-x); top: var(--front-y); overflow: hidden; background: var(--thumb-bg) center / cover no-repeat; }
+.cards.stacked::before { content: ""; z-index: -1; left: var(--behind-x); top: var(--behind-y); background: #7aa6ff; transform: rotate(var(--turn)); }
+/* A third card, only on tiles large enough for it to read as one. */
+.cards.stacked::after { content: none; z-index: -2; left: var(--low-x); top: var(--low-y); background: #7aa6ff; transform: rotate(var(--low-turn)); }
+@container (min-width: 105px) { .cards.stacked::after { content: ""; } }
+/* The build in a drawn picture gets a white line around it (pictureOutline.ts), wider on larger tiles; on the tiniest it would only be noise. */
+@container (min-width: 50px) { .cards.outlined > .card img { filter: url(#picture-outline-1); } }
+@container (min-width: 105px) { .cards.outlined > .card img { filter: url(#picture-outline-2); } }
+@container (min-width: 260px) { .cards.outlined > .card img { filter: url(#picture-outline-3); } }
+.hud-thumb.cards { overflow: visible; border-color: transparent; background: none; }
+.hud-thumb.cards:hover { --card-edge: #dbe6ff; }
+.hud-thumb.cards.selected { --card-edge: var(--gold); box-shadow: none; }
+.hud-thumb.cards.selected > .card { box-shadow: 0 0 0 1.5px var(--gold); }
 .hud-empty {
   grid-column: 1 / -1;
   color: var(--muted);
@@ -351,6 +377,13 @@ input, textarea, .stamp-about {
 #hud-visible-list li.off .eye svg:first-child { display: none; }
 #hud-visible-list li.off .eye { color: var(--muted); }
 #hud-visible-list li.off > :not(.eye) { opacity: 0.45; }
+/* Every other row is shaded, counting only the rows a filter leaves, and each block sits on a tile it stands out from. */
+:where(#hud-visible-list, #hud-design-blocks, #hud-materials-list) > :where(li:nth-child(even of :not([hidden]))) { background: rgba(var(--fg-rgb), 0.055); }
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list) .item-icon { background-color: var(--icon-bg); border-radius: 6px; }
+/* Room at the sides, where a block reaches the edge. A border, because it also covers the icon sheet around a sprite. */
+:is(#hud-visible-list, #hud-design-blocks, #hud-materials-list):not(.gallery) .item-icon { border: solid var(--icon-bg); border-width: 0 4px; }
+:is(#hud-visible-list, #hud-design-blocks):not(.gallery) .item-icon { flex-basis: 40px; width: 40px !important; min-width: 40px; }
+#hud-materials-list .item-icon { flex-basis: 72px; width: 72px; min-width: 72px; max-width: 72px; }
 /* The same row as over the stamps on the left: pictures or a list, then a box that filters. */
 .block-tools { display: flex; flex: none; gap: 0.4rem; margin: 0 0 0.45rem; }
 .block-tools .hud-layout { flex: 0 0 auto; }
@@ -1136,6 +1169,7 @@ kbd {
   margin: 0 0 0.45rem;
 }
 .list-tabs button {
+  position: relative;
   padding: 0.35rem 0.2rem;
   white-space: nowrap;
   border: 1px solid rgba(var(--fg-rgb), 0.2);
@@ -1148,21 +1182,24 @@ kbd {
 .list-tabs button[hidden], .tab-off[hidden] { display: none; }
 .list-tabs button:first-child { border-radius: 6px 0 0 6px; }
 .list-tabs button + button { margin-left: -1px; }
-.list-tabs button:last-child, .list-tabs button:has(+ [hidden]) { border-radius: 0 6px 6px 0; }
+.list-tabs button:last-child { border-radius: 0 6px 6px 0; }
 .list-tabs button:hover { background: rgba(var(--fg-rgb), 0.12); }
 .list-tabs button.active {
   background: rgba(var(--accent-rgb), 0.18);
   border-color: var(--gold);
   color: var(--gold);
-  position: relative;
 }
+/* On the tab's corner, so the label stays where it is when something is hidden. */
 .tab-off {
-  display: inline-grid;
+  position: absolute;
+  z-index: 1;
+  top: -0.4rem;
+  right: -0.4rem;
+  display: grid;
   place-items: center;
   box-sizing: border-box;
-  min-width: 1.35rem;
-  height: 1.35rem;
-  margin: -0.2rem 0 -0.2rem 0.4rem;
+  min-width: 1.2rem;
+  height: 1.2rem;
   padding: 0 0.3rem;
   border-radius: 999px;
   background: var(--gold);
@@ -1328,12 +1365,12 @@ kbd {
   padding: 0;
   border-radius: 7px;
   border: 1px solid rgba(var(--fg-rgb), 0.15);
-  background: transparent;
+  /* Its own at all times: while a panel folds or opens there is only the view behind. */
+  background: var(--panel);
   color: var(--muted);
   cursor: pointer;
 }
 .hud-corner button:hover { color: var(--text); border-color: rgba(var(--fg-rgb), 0.35); }
-.hud-library.collapsed ~ .hud-corner button { background: var(--panel); }
 .hud-library-foot { padding-left: 7.1rem; }
 .hud-library .hud-share-bar { margin-bottom: 2.4rem; }
 .hud-share-toggle {
@@ -1853,19 +1890,23 @@ kbd {
   transition: border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
 }
 .book-tile { flex-direction: column; overflow: hidden; }
+.book-tile .cards > .card, .book-tile .cards.stacked::before, .book-tile .cards.stacked::after { border-width: 2px; border-radius: 8px; }
 .book-tile:hover, .book-row:hover { border-color: rgba(var(--fg-rgb), 0.35); }
 .book-tile.focus, .book-row.focus {
   border-color: var(--gold);
   box-shadow: 0 0 0 2px var(--gold);
 }
 .book-tile:focus-visible, .book-row:focus-visible { outline: none; }
+/* Pictures lie straight on the page: the card is the tile, so it takes the hover and the gold. */
+.book-tile, .book-tile:hover, .book-tile.focus { border-color: transparent; box-shadow: none; background: none; }
+.book-tile:hover .cards { --card-edge: #dbe6ff; }
+.book-tile.focus .cards { --card-edge: var(--gold); }
+.book-tile.focus .cards > .card { box-shadow: 0 0 0 2px var(--gold); }
+.book-tile :is(.book-name, .book-facts) { padding-inline: 7%; }
 .book-pic {
   position: relative;
   display: block;
   aspect-ratio: 1;
-  border-radius: 9px 9px 0 0;
-  overflow: hidden;
-  background: var(--thumb-bg) center / cover no-repeat;
 }
 .book-pic img,
 .book-shot img {
@@ -1890,7 +1931,7 @@ kbd {
 .book-facts { display: block; padding: 0 0.5rem 0.35rem; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-star { position: absolute; top: 6px; right: 8px; color: var(--gold); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
 .book-grid.as-list .book-row { height: var(--row); align-items: center; gap: 0.7rem; padding-right: 1.6rem; }
-.book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); border-radius: 9px 0 0 9px; }
+.book-grid.as-list .book-pic { flex: 0 0 calc(var(--row) - 2px); height: calc(var(--row) - 2px); }
 .book-row-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
 .book-row-text b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-row-line {
@@ -2007,7 +2048,7 @@ kbd {
 #hud-visible-list.gallery .swap-undo { display: none; }
 #hud-visible-list.gallery .swap-icon { position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; border-radius: 6px; background: var(--panel); }
 #hud-visible-list.gallery .swap-icon svg { width: 13px; height: 13px; }
-.swap-mode, .swap-undo, .swap-screen button, .hud-save button, .save-line button {
+.swap-mode, .swap-undo, .swap-screen button, .hud-save button {
   font: inherit;
   color: var(--text);
   background: rgba(var(--fg-rgb), 0.06);
@@ -2017,7 +2058,7 @@ kbd {
 }
 .swap-mode { font-size: 0.85rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .swap-undo { font-size: 0.75rem; }
-.swap-mode:hover, .swap-mode:focus-visible, .swap-undo:hover, .swap-undo:focus-visible, .hud-save button:hover, .hud-save button:focus-visible, .save-line button:hover, .save-line button:focus-visible, .swap-screen button:hover, .swap-screen button:focus-visible { border-color: var(--gold); }
+.swap-mode:hover, .swap-mode:focus-visible, .swap-undo:hover, .swap-undo:focus-visible, .hud-save button:hover, .hud-save button:focus-visible, .swap-screen button:hover, .swap-screen button:focus-visible { border-color: var(--gold); }
 .swap-text { display: grid; min-width: 0; line-height: 1.2; }
 .swap-text small { color: var(--muted); font-size: 0.7rem; }
 .swap-text small, .swap-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2040,9 +2081,12 @@ kbd {
   border-radius: 8px;
   padding: 0.4rem 0.6rem;
 }
-/* What changed in the stamp and Save as, shown in place of its size; the name box comes under them. */
-.save-line button.save-as { white-space: nowrap; color: var(--gold); border-color: var(--gold); }
-.save-line [hidden], .collapsed .about-row { display: none; }
+/* What changed in the stamp, shown in place of its size; Undo all and Save as light up beside the title. */
+.head-actions .star:disabled { opacity: 0.4; cursor: default; border-color: var(--line); color: var(--muted); }
+#hud-save-undo:enabled { color: var(--text); }
+#hud-save-undo:enabled:hover { color: var(--gold); }
+#hud-save-new:enabled { color: var(--gold); border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
+.collapsed :is(.about-row, #hud-save-undo, #hud-save-new) { display: none; }
 .hud-save { flex: 0 0 auto; display: grid; gap: 0.4rem; margin-bottom: 0.5rem; }
 .hud-save[hidden], .hud-save [hidden], .hud-save p:empty, .hud-save:not(:has(> :not([hidden]))) { display: none; }
 .hud-save p { margin: 0; }
@@ -2052,16 +2096,22 @@ kbd {
 .about-row:not(.changed) > .save-line, .about-row.changed > .about-line { visibility: hidden; }
 .save-line { display: flex; align-items: center; gap: 0.35rem; height: 1.5rem; margin: 0; font-size: 0.8rem; }
 .save-changes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.saved-note { margin: 0 0 0.4rem; color: var(--gold); }
-.save-line button { flex: 0 0 auto; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
 .save-form .save-cut:not([hidden]) { display: flex; align-items: center; gap: 0.4rem; color: var(--text); cursor: pointer; }
 .save-form .save-cut input { width: auto; margin: 0; accent-color: var(--gold); }
-.save-form { display: grid; gap: 0.4rem; }
+/* The name box, how saving goes, and what came of it: one card in one place, one after the other. */
+.save-card { display: grid; gap: 0.45rem; padding: 0.7rem 0.75rem; border: 1px solid var(--gold); border-radius: 10px; background: rgba(var(--accent-rgb), 0.08); font-size: 0.85rem; }
+.save-card h3 { margin: 0; font-size: 0.95rem; color: var(--gold); overflow-wrap: anywhere; }
+.save-card.saved h3::before { content: "✓ "; }
+.save-problem { color: #ff9d8a; font-weight: 600; }
+:root[data-theme="bright"] .save-problem { color: #a3260c; }
+.save-bar { height: 5px; border-radius: 3px; overflow: hidden; background: rgba(var(--fg-rgb), 0.12); }
+.save-bar::before { content: ""; display: block; width: 35%; height: 100%; border-radius: 3px; background: var(--gold); animation: save-bar 1.3s ease-in-out infinite alternate; }
+@keyframes save-bar { from { transform: translateX(-20%); } to { transform: translateX(205%); } }
+@media (prefers-reduced-motion: reduce) { .save-bar::before { width: 100%; animation: none; opacity: 0.6; } }
 .save-form label { font-size: 0.8rem; color: var(--muted); }
-.save-form.busy .save-form-actions { opacity: 0.5; pointer-events: none; }
 .save-form-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
 .save-form-actions button { padding: 0.3rem 0.9rem; }
-.save-form-actions .primary { border-color: var(--gold); color: var(--gold); }
+.save-form-actions .primary { border-color: var(--gold); color: var(--gold); font-weight: 600; }
 /* Lists on the right: the scroll bar has a strip of its own in the panel's margin, so it never covers a button. */
 .hud-slice-scroll, .hud-materials ol, .swap-results, .design-scroll {
   margin-right: -0.75rem;
@@ -2085,7 +2135,7 @@ kbd {
   flex: 1 1 auto;
   min-height: 0;
   margin: 0 -0.75rem;
-  overflow: clip;
+  overflow-x: clip; /* Only sideways: the count on a tab stands out over the top. */
 }
 .hud-lists, .swap-screen { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; min-height: 0; padding: 0 0.75rem; transition: transform var(--slide), visibility 0s; }
 .hud-lists { flex: 1 1 100%; }
@@ -2131,12 +2181,14 @@ kbd {
 }
 .hud-side[hidden] { display: none; }
 .hud-palettes { max-height: 58%; }
+/* With the stamps folded away, Palettes may grow down the rest of the column, and shows more of the build's own at once. */
+.hud-library.collapsed ~ .hud-palettes { max-height: none; }
+.hud-library.collapsed ~ .hud-palettes .build-palettes { max-height: 50vh; }
 .hud-mix { max-height: 60%; }
 .hud-col:has(> .hud-mix:not([hidden], .collapsed)) > .hud-materials:not(.collapsed) { min-height: 21rem; }
 /* The corner buttons keep their place, so the lowest panel makes the room for them. */
 .hud-palettes:not(.collapsed) { padding-bottom: 3rem; }
 .hud-palettes.collapsed { margin-bottom: 2.9rem; }
-.hud-palettes.collapsed ~ .hud-corner button { background: var(--panel); }
 .hud-col:has(> .hud-palettes:not([hidden])) .hud-library-foot { padding-left: 0; }
 .design-scroll { flex: 1 1 auto; min-width: 0; overflow-y: auto; display: grid; gap: 0.8rem; align-content: start; padding-bottom: 0.5rem; }
 .design-ui h3 { display: flex; align-items: center; justify-content: space-between; margin: 0.2rem 0 0.4rem; min-height: 1.7rem; font-size: 0.85rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); }
@@ -2151,16 +2203,32 @@ kbd {
 }
 .design-ui button:where(:not([data-blocks-layout])):hover, .design-ui button:where(:not([data-blocks-layout])):focus-visible { border-color: var(--gold); }
 .design-ui button:where(:not([data-blocks-layout]))[aria-pressed="true"] { border-color: var(--gold); background: rgba(var(--accent-rgb), 0.18); }
-.design-ui button .item-icon, .design-row .item-icon { background-color: transparent; }
+.design-ui :is(button, .design-ghost, .design-row) .item-icon { background-color: transparent; }
 /* The same rows and gallery as Visibility. */
 #hud-design-blocks li.picked { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 0 0 0 1px var(--gold); }
 #hud-design-blocks li:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .design-mark { margin-left: auto; font-size: 0.75rem; color: var(--gold); }
 #hud-design-blocks.gallery .design-mark { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); overflow: hidden; text-indent: 1rem; }
+.design-swap { flex: 0 0 30px; display: grid; place-items: center; height: 30px; margin-left: auto; padding: 0; }
+.design-ui .design-swap { color: var(--gold); }
+.design-mark + .design-swap { margin-left: 0; }
+/* On a picture the button waits for the mouse, the keyboard or the block being chosen. */
+#hud-design-blocks.gallery .design-swap { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; border-radius: 6px; background: var(--panel); opacity: 0; }
+#hud-design-blocks.gallery li:is(:hover, .picked, :focus-within) .design-swap { opacity: 1; }
+#hud-design-blocks.gallery .design-swap svg { width: 14px; height: 14px; }
 .design-icons .item-icon, .design-row .item-icon { width: 24px !important; height: 24px !important; min-width: 24px; min-height: 24px; flex: 0 0 24px; }
 .design-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr)); gap: 0.35rem; }
 .design-palettes button, .design-ghost { display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem 0.2rem; font-size: 0.75rem; }
 .design-icons { display: flex; align-items: center; }
+.design-picks { display: grid; gap: 0.8rem; align-content: start; }
+#hud-build-palettes h3 small { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.build-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.4rem, 1fr)); gap: 0.3rem; max-height: 13rem; overflow-y: auto; }
+.build-palettes button { aspect-ratio: 1; padding: 0; overflow: hidden; }
+.build-palettes button[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--gold) inset, 0 0 0 1px var(--gold); }
+.build-palettes img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.build-palettes .outlined img { filter: url(#picture-outline-1); }
+.build-send { margin-top: 0.4rem; padding: 0.25rem 0.6rem; font-size: 0.8rem; }
+.build-send:disabled { opacity: 0.5; }
 .design-icons small { padding-left: 0.2rem; color: var(--muted); }
 .design-groups { display: grid; gap: 0.6rem; }
 .design-groups h4 { margin: 0 0 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }

@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { filterStamps, type Stamp } from "../src/book/stampBook";
+import { onePerShape } from "../src/book/shapes";
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const built = ["public/catalog.json", "public/mc-assets/states.json", "public/mc-assets/atlas.png"].every((f) =>
@@ -65,8 +66,8 @@ test("search covers everything at the top and only the open category inside it",
   await page.goto("/");
   const term = "silver";
   const stamps = catalog.stamps as Stamp[];
-  const everywhere = filterStamps(stamps, "", term, []).length;
-  const inside = filterStamps(stamps, "redstone", term, []).length;
+  const everywhere = onePerShape(filterStamps(stamps, "", term, [])).length;
+  const inside = onePerShape(filterStamps(stamps, "redstone", term, [])).length;
   expect(everywhere).toBeGreaterThan(inside);
 
   await page.locator("#hud-search").fill(term);
@@ -388,6 +389,9 @@ test("layers: numbered squares per axis; click, drag a range, walk it back, All"
 
   await expect(squares).toHaveCount(height);
   await expect(square(0)).toHaveText("0");
+  // They count down, from the top of the build to the ground.
+  await expect(squares.first()).toHaveText(String(height - 1));
+  await expect(squares.last()).toHaveText("0");
   await expect(page.locator("#hud-slice-all")).toBeDisabled();
 
   // The squares stay where they are as layers are hidden, whatever the line under the title says.
@@ -756,13 +760,49 @@ test("design: mix a palette into a block, change its pattern, save it, take it o
   await page.locator("#hud-save-new").click();
   await expect(page.locator("#hud-save-name")).toHaveValue(/ \(textured .+\)$/);
   await page.locator(".save-form button[type=submit]").click();
-  await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
+  await expect(page.locator(".save-problem[role=alert]")).toHaveText("Not saved. Not in a test.");
   expect(sent!.swaps.map((swap) => swap.to)).toContain("minecraft:cyan_concrete");
 
   await page.locator(".design-remove").click();
   await expect(page.locator(".save-changes")).toHaveText("As built");
   await expect.poll(kinds).toBe(before);
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
+});
+
+test("design: swap a block from its own row", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const label = () => page.locator('[data-list="visibility"]').evaluate((tab) => {
+    const range = document.createRange();
+    range.selectNodeContents(tab.firstChild!);
+    return range.getBoundingClientRect().x;
+  });
+  const before = await label();
+  await page.locator("#hud-visible-list li").last().click();
+  await expect(page.locator(".tab-off")).toHaveText("1");
+  expect(await label(), "the label keeps its place beside the count").toBe(before);
+  await page.locator("#hud-visible-list li").last().click();
+
+  const solid = await page.locator("#hud-materials-list li:has(.free)").first().getAttribute("data-item");
+  await page.locator('[data-list="design"]').click();
+  const row = page.locator(`#hud-design-blocks li[data-design-block="${solid}"]`);
+  await row.locator(".design-swap").click();
+  await expect(row).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".swap-back")).toHaveText("Design");
+  await page.locator(".swap-search").fill("cy con");
+  await page.locator(".swap-search").press("Enter");
+  await expect(page.locator(".swap-shown b")).toHaveText("Cyan Concrete");
+  await page.locator(".swap-search").press("Escape");
+  await expect(row.locator(".item-name")).toContainText("Cyan Concrete");
+  await expect(row).toContainText("was ");
+  // X opens the same picker for the chosen block, and closes it.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("x");
+  await expect(page.locator(".swap-shown b")).toBeVisible();
+  await page.locator('[data-swap="reset"]').click();
+  await page.locator(".swap-back").click();
+  await expect(row).not.toContainText("was ");
+  expect(errors).toEqual([]);
 });
 
 test("design: save a palette, use it on another block, replace it, delete it and undo", async ({ page }) => {
@@ -915,7 +955,7 @@ test("design: a stamp saved right after a change is saved with it", async ({ pag
   const save = async (count: number) => {
     await page.locator(".save-form button[type=submit]").click();
     await expect.poll(() => sent.length).toBe(count);
-    await expect(page.locator(".save-form [role=status]")).toHaveText("Not in a test.");
+    await expect(page.locator(".save-problem[role=alert]")).toHaveText("Not saved. Not in a test.");
   };
   await palettes.first().click();
   await expect(page.locator("#hud-changes")).toContainText("textured");
@@ -968,18 +1008,31 @@ test("design: a color gradient, and deleting a ready-made palette and bringing i
   expect(errors.filter((text) => !text.startsWith("Failed to load resource"))).toEqual([]);
 });
 
-test("save as: says what to say in the game, until another stamp is opened", async ({ page }) => {
+test("save as: tells what it will do, how it goes and what came of it, until another stamp is opened", async ({ page }) => {
   const errors = watchErrors(page);
   await openLoaded(page, `/#/redstone/${andGate.id}`);
-  const note = page.locator(".saved-note");
+  const note = page.locator(".save-card.saved");
   await expect(note).toBeHidden();
   await page.locator('[data-list="design"]').click();
   await page.locator("[data-palette]").first().click();
   // Answered here, so the test leaves the library and the game alone; the page then opens the stamp named.
-  await page.route("**/import/swap", (route) => route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id, say: "rocky gate" } }));
+  let finish = () => {};
+  const asked = new Promise<void>((resolve) => (finish = resolve));
+  await page.route("**/import/swap", async (route) => {
+    await asked;
+    await route.fulfill({ json: { added: 1, skipped: 0, category: "redstone", id: andGate.id, say: "rocky gate" } });
+  });
   await page.locator("#hud-save-new").click();
+  await expect(page.locator(".save-where")).toHaveText(`Goes in Redstone. ${andGate.name} stays as it is.`);
+  await page.locator("#hud-save-name").fill("Rocky gate");
   await page.locator(".save-form button[type=submit]").click();
-  await expect(note).toHaveText("Also in your game. Say “show me rocky gate”.", { timeout: 20_000 });
+  await expect(page.locator(".save-card.saving")).toContainText("Saving “Rocky gate”…");
+  await expect(page.locator(".save-form")).toBeHidden();
+  await expect(page.locator("#hud-save-undo")).toBeDisabled();
+  finish();
+  await expect(note).toContainText("Saved “Rocky gate”", { timeout: 20_000 });
+  await expect(note).toContainText("Say “show me rocky gate”.");
+  await expect(note.locator("[data-original]")).toHaveText(`Back to ${andGate.name}`);
   await reload(page);
   await expect(page.locator("#hud-slice-list .hud-slice").first()).toBeAttached({ timeout: 20_000 });
   await expect(note).toBeHidden();
@@ -997,22 +1050,22 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
   const shown = height > 2 ? `1–${height - 1}` : "1";
 
   // Offered only while some layers are hidden and the rest hold blocks.
-  await expect(save).toBeHidden();
+  await expect(save).toBeDisabled();
   const size = page.locator("#hud-materials-meta");
   await expect(size).toBeVisible();
   // From the layout, not the screen: the panel may still be opening.
   const top = () => page.locator("#hud-materials .list-tabs").evaluate((tabs: HTMLElement) => tabs.offsetTop);
   const before = await top();
   await square(0).click({ modifiers: ["Alt"] });
-  await expect(save).toBeVisible();
+  await expect(save).toBeEnabled();
   // What changed takes the place of the size, so the squares stay put under the pointer.
   await expect(size).toBeHidden();
   expect(await top()).toBe(before);
   await page.locator("#hud-slice-all").click();
-  await expect(save).toBeHidden();
+  await expect(save).toBeDisabled();
   for (let i = 0; i < height; i++) await square(i).click();
   await expect(page.locator("#hud-changes")).toContainText("nothing to save");
-  await expect(save).toBeHidden();
+  await expect(save).toBeDisabled();
   await page.locator("#hud-slice-all").click();
 
   await square(0).click();
@@ -1029,7 +1082,7 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
   await page.locator("#hud-visibility [data-swap-mode]").click();
   await expect(page.locator(".save-changes")).toHaveText(`1 kind of block swapped · layers Y ${shown} shown`);
   await page.locator("#hud-save-undo").click();
-  await expect(save).toBeHidden();
+  await expect(save).toBeDisabled();
   expect((await snapshot(page)).slices.hidden).toEqual([]);
 
   await square(0).click();
@@ -1054,7 +1107,7 @@ test("layers: save the ones shown as a new stamp, with the block being tried", a
   });
   await name.fill("Top half");
   await name.press("Enter");
-  await expect(page.locator(".save-form [role=status]")).toHaveText("Another import is running.");
+  await expect(page.locator(".save-problem[role=alert]")).toHaveText("Not saved. Another import is running.");
   expect(sent!).toMatchObject({ id: andGate.id, name: "Top half", layers: { axis: "y", shown: Array.from({ length: height - 1 }, (_, i) => i + 1) } });
   expect(sent!.swaps.map((swap) => swap.to)).toEqual(["minecraft:cyan_concrete"]);
   await name.press("Enter");
@@ -1505,4 +1558,58 @@ test("block lists: icons turn into the view's pictures on every tab, and follow 
   await expect(page.locator("#hud-design-blocks .list-picture").first()).toBeVisible();
   await expect(page.locator("#hud-palettes .design-icons .list-picture").first()).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("a house in many palettes is one stamp, and Design switches between them", async ({ page }) => {
+  const members = new Map<string, Stamp[]>();
+  for (const stamp of catalog.stamps as Stamp[]) if (stamp.shape) members.set(stamp.shape, [...(members.get(stamp.shape) ?? []), stamp]);
+  const house = [...members.values()].find((all) => all.length > 5);
+  test.skip(!house, "needs a house pack");
+  const [first, , third] = house!;
+  await page.goto(`/#/${third.category}/${third.id}`);
+  const selected = page.locator("#hud-library-grid .hud-thumb.selected");
+  await expect(selected).toHaveAttribute("data-id", third.id);
+  await expect(selected).toHaveClass(/stacked/);
+  await expect(selected).toHaveAttribute("title", new RegExp(`, ${house!.length} palettes`));
+  await expect(page.locator(`#hud-library-grid [data-id="${first.id}"]`)).toHaveCount(0);
+  await expect(page.locator(".list-tabs button")).toHaveText([/^Visibility/, "Design", "Block setup", "List"]);
+  await page.locator('[data-list="design"]').click();
+  await expect(page.locator("[data-build-palette]")).toHaveCount(house!.length);
+  // Folding the stamps away gives their room to the palettes, never past the foot of the column.
+  const gap = () => page.locator("#hud-palettes").evaluate((panel) => Math.round(panel.parentElement!.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom));
+  const height = () => page.locator("#hud-palettes").evaluate((panel) => panel.getBoundingClientRect().height);
+  // Beside the stamps it has at most this much of the column.
+  const shared = await page.locator("#hud-palettes").evaluate((panel) => Math.round(panel.parentElement!.getBoundingClientRect().height * 0.58));
+  await expect.poll(height).toBeLessThanOrEqual(shared + 1);
+  await page.locator(".hud-library .panel-fold").click();
+  await expect.poll(height).toBeGreaterThan(shared + 50);
+  expect(await gap()).toBeGreaterThanOrEqual(0);
+  await page.locator(".hud-library .panel-fold").click();
+  await expect.poll(height).toBeLessThanOrEqual(shared + 1);
+  // The other tiles are left alone, and the last picture stays over the new one until that has loaded.
+  await page.evaluate(() => document.querySelectorAll("#hud-library-grid .hud-thumb").forEach((tile) => tile.setAttribute("data-was", "")));
+  const pictures = await page.locator(`[data-build-palette="${first.id}"]`).evaluate((button: HTMLElement) => {
+    button.click();
+    return document.querySelectorAll("#hud-library-grid .hud-thumb.selected img").length;
+  });
+  expect(pictures, "the old picture and the new one").toBe(2);
+  await expect(page.locator("#hud-library-grid .hud-thumb:not([data-was])")).toHaveCount(1);
+  await expect(selected.locator("img")).toHaveCount(1);
+  await expect(page.locator("#hud-materials-title")).toHaveText(first.name);
+  await expect(selected).toHaveAttribute("data-id", first.id);
+  await expect(page.locator('[data-build-palette][aria-pressed="true"]')).toHaveAttribute("data-build-palette", first.id);
+  expect(page.url()).toContain(first.id);
+
+  // The full-screen book stacks it too, and in both places a stack's picture is as large as any other.
+  const cardShare = (tiles: string) =>
+    page.locator(tiles).evaluateAll((all) => all.map((tile) => (tile.querySelector<HTMLElement>(".card")!.offsetWidth / (tile as HTMLElement).offsetWidth).toFixed(1)));
+  expect(new Set(await cardShare("#hud-library-grid .cards")).size).toBe(1);
+  await page.locator("#hud-book-open").click();
+  const tile = page.locator(".book-tile.focus");
+  await expect(tile).toHaveAttribute("title", `${first.name}, ${house!.length} palettes`);
+  await expect(tile.locator(".cards")).toHaveClass(/stacked/);
+  // A drawn picture has a line around the build, from a filter that is in the page.
+  if (!first.photos) await expect(tile.locator(".card img")).toHaveCSS("filter", /picture-outline-\d/);
+  await expect(page.locator("#picture-outlines filter")).toHaveCount(3);
+  expect(new Set(await cardShare(".book-tile .cards")).size).toBe(1);
 });

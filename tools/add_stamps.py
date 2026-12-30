@@ -4,6 +4,7 @@
     python tools/add_stamps.py --batch NAME < upload.zip      add a browser upload; the last line printed is JSON
     python tools/add_stamps.py --new-category "Market stalls"  make an empty category; prints JSON
     python tools/add_stamps.py --swap < swap.json            save a stamp with other solid blocks or only some layers; prints JSON
+    python tools/add_stamps.py --send < stamp.json            put a stamp in the game folders; prints JSON
 """
 from __future__ import annotations
 
@@ -21,9 +22,11 @@ import zipfile
 from pathlib import Path
 
 from extract_library import write_stamp_files
-from game_copy import copy_to_games
+from game_copy import copy_to_games, put_in_games
+from make_thumbs import write_thumb
 from litematic_to_schem import DEFAULT_JAR, convert, save_stamp
 from schem_io import load_schem
+from shopping_list import add_saved_stamp, replace_json
 from stamp_config import voice_profiles
 from stamp_lock import exclusive
 from stamp_variant import Layers, save_swapped
@@ -56,7 +59,7 @@ def new_category(title: str) -> str:
     The catalog gets the category straight away, so the viewer can show it before anything is imported.
     """
     name = re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")
-    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap"):
+    if not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", name) or len(name) > 40 or name in ("favorites", "category", "info", "swap", "send"):
         raise ValueError("Use letters and numbers for the category name.")
     if name in categories():
         raise ValueError(f"There is already a category called {title.strip()}.")
@@ -67,9 +70,7 @@ def new_category(title: str) -> str:
         data = json.loads(catalog.read_text(encoding="utf8"))
         if name not in data["categories"]:
             data["categories"].append(name)
-            tmp = catalog.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
-            tmp.replace(catalog)
+            replace_json(catalog, data)
     return name
 
 
@@ -108,11 +109,20 @@ def add(name: Path, data: bytes, prefix: str, temp: Path, category: str) -> tupl
     return dest, True
 
 
-def build(category: str, added: list[Path], web_assets: bool = True) -> None:
-    """Previews and thumbnails for one category (only stale ones), then the catalog and web assets."""
-    steps = [] if web_assets else ["--only", "previews", "thumbnails", "catalog"]
-    subprocess.run([sys.executable, str(ROOT / "tools/stamp.py"), "build", "--category", category, *steps],
-                   cwd=ROOT, check=True, env={**os.environ, "PYTHONUTF8": "1"})
+def build(category: str, added: list[Path], saved_from: Path | None = None) -> None:
+    """Previews and thumbnails for one category (only stale ones), then the catalog and web assets. One stamp saved
+    from another is drawn and added to the catalog on its own, and every block it can have is in the web assets (tools/swap_blocks.py)."""
+    def run(tool: str, *args: str) -> None:
+        subprocess.run([sys.executable, str(ROOT / "tools" / tool), *args],
+                       cwd=ROOT, check=True, env={**os.environ, "PYTHONUTF8": "1"})
+
+    if saved_from is None:
+        run("stamp.py", "build", "--category", category)
+    else:
+        run("render_ingame_preview.py", "--schem", str(added[0]))
+        write_thumb(added[0])
+        if not add_saved_stamp(added[0], saved_from):
+            run("stamp.py", "build", "--only", "catalog")
     if not (DIST / "catalog.json").is_file():
         return
     # A built viewer serves web/dist: give it the new stamps and the new catalog, nothing else.
@@ -153,23 +163,39 @@ def import_paths(paths: list[str], category: str) -> dict:
     return dict(added=len(added), skipped=found - len(added), category=selected.parent.name, id=selected.name)
 
 
+def asked_stamp(request: dict) -> Path:
+    """The library folder of the stamp a viewer request names."""
+    category = check_category(str(request.get("category", "")))
+    stamp_id = str(request.get("id", ""))
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", stamp_id) or not (LIB / category / stamp_id / "schematic.schem").is_file():
+        raise ValueError(f"Unknown stamp: {stamp_id}")
+    return LIB / category / stamp_id
+
+
+def send(request: dict) -> dict:
+    """Put a stamp that is in the library in the game folders too (the viewer's "Put in BuildPrint" button)."""
+    stamp = asked_stamp(request)
+    profiles = voice_profiles()
+    if not profiles:
+        raise ValueError('Set "voiceProfiles" in stamp.config.json to the game folders first.')
+    name = str(json.loads((stamp / "stamp.json").read_text(encoding="utf-8")).get("name") or stamp.name)
+    return put_in_games(stamp, BUILT / stamp.relative_to(LIB) / "preview_0.png", name, profiles)
+
+
 def save_swap(request: dict) -> dict:
     """Save a stamp as a new one with some of its blocks swapped, only some of its layers, or both (the viewer's
     "Save as" button)."""
-    category = check_category(str(request.get("category", "")))
-    source = str(request.get("id", ""))
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", source) or not (LIB / category / source / "schematic.schem").is_file():
-        raise ValueError(f"Unknown stamp: {source}")
+    stamp = asked_stamp(request)
+    category = stamp.parent.name
     name = " ".join(str(request.get("name", "")).split())
     if not name or len(name) > 120:
         raise ValueError("Give the new stamp a name of up to 120 letters.")
     swaps = [(str(row["to"]), [int(cell) for cell in row["cells"]]) for row in request.get("swaps") or []]
     cut = request.get("layers")
     layers = Layers(str(cut["axis"]), [int(layer) for layer in cut["shown"]]) if cut else None
-    dest = save_swapped(LIB / category / source, swaps, name, DEFAULT_JAR, layers)
+    dest = save_swapped(stamp, swaps, name, DEFAULT_JAR, layers)
     print("Building the new stamp...", flush=True)
-    # Every block a swap can use is already in the web assets (tools/swap_blocks.py).
-    build(category, [dest], web_assets=False)
+    build(category, [dest], saved_from=stamp)
     return dict(added=1, skipped=0, category=category, id=dest.name, **send_to_games(dest, name))
 
 
@@ -223,6 +249,7 @@ def main() -> int:
     parser.add_argument("--category", default=os.environ.get("STAMP_CATEGORY", "others"))
     parser.add_argument("--batch", metavar="CATEGORY", help="read a browser upload from stdin")
     parser.add_argument("--swap", action="store_true", help="read a JSON swap request from stdin")
+    parser.add_argument("--send", action="store_true", help="read the stamp to put in the game folders from stdin")
     parser.add_argument("--new-category", metavar="TITLE", help="make an empty category")
     args = parser.parse_args()
     os.chdir(ROOT)
@@ -234,11 +261,11 @@ def main() -> int:
         except (ValueError, OSError) as error:
             print(json.dumps({"error": str(error)}), flush=True)
             return 1
-    if args.batch or args.swap:
+    if args.batch or args.swap or args.send:
         data = sys.stdin.buffer.read()
         try:
             with exclusive(ROOT / "build/import.lock"):
-                result = save_swap(json.loads(data)) if args.swap else import_batch(data, args.batch)
+                result = send(json.loads(data)) if args.send else save_swap(json.loads(data)) if args.swap else import_batch(data, args.batch)
         except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
             print(json.dumps({"error": str(error)}), flush=True)
             return 1
