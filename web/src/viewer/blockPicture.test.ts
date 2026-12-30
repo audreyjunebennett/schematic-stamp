@@ -18,6 +18,6 @@ test("a block is seen from its front, and stairs from their steps", () => {
 });
 
 test("what the view draws plainly keeps the game's icon", () => {
-  for (const state of ["red_bed[part=head]", "oak_sign[rotation=0]", "oak_wall_sign", "redstone_wire[power=0]"]) assert.equal(hasPicture(`minecraft:${state}`), false);
-  for (const state of ["purple_wool", "bedrock", "redstone_lamp[lit=true]"]) assert.equal(hasPicture(`minecraft:${state}`), true);
+  for (const state of ["red_bed[part=head]", "oak_sign[rotation=0]", "oak_wall_sign", "redstone_wire[power=0]", "bell"]) assert.equal(hasPicture(`minecraft:${state}`), false);
+  for (const state of ["purple_wool", "bedrock", "tripwire_hook", "redstone_lamp[lit=true]"]) assert.equal(hasPicture(`minecraft:${state}`), true);
 });

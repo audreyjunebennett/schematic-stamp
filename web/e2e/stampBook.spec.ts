@@ -1437,7 +1437,7 @@ test("pretty: a page that starts with it on still shows the build after switchin
   const picture = async () => {
     await page.mouse.move(700, 880);
     await page.waitForTimeout(700);
-    return (await page.locator("#world canvas").screenshot()).toString("base64");
+    return (await page.locator("#world canvas").screenshot({ style: "#hud-root, #camera-root { visibility: hidden !important; }" })).toString("base64");
   };
   const first = await picture();
   await page.keyboard.press("p");
@@ -1481,5 +1481,28 @@ test("block panel: the block is drawn as the view draws it, follows Pretty, and 
   await expect.poll(async () => (await look()).light).toBe(plain.light);
   await page.mouse.move(700, 880);
   expect(await world()).toBe(before);
+  expect(errors).toEqual([]);
+});
+
+test("block lists: icons turn into the view's pictures on every tab, and follow Pretty", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openLoaded(page, `/#/redstone/${andGate.id}`);
+  const lamp = (list: string) => page.locator(`${list} li`, { hasText: "Redstone Lamp" }).locator(".list-picture");
+  const shown = (list: string) => lamp(list).evaluate((element) => element.style.backgroundImage);
+  await expect(lamp("#hud-visible-list")).toBeVisible();
+  // Dust is clearer as the game's icon.
+  await expect(page.locator("#hud-visible-list li", { hasText: "Redstone Dust" }).locator("canvas.item-icon")).toBeVisible();
+  const plain = await shown("#hud-visible-list");
+  await page.locator('[data-list="shopping"]').click();
+  // Already drawn, so it is there at once and the same.
+  expect(await shown("#hud-materials-list")).toBe(plain);
+  // Without a graphics card, and with other tests drawing too, this takes a few seconds.
+  await page.keyboard.press("p");
+  await expect.poll(() => shown("#hud-materials-list"), { timeout: 20_000 }).not.toBe(plain);
+  await page.keyboard.press("p");
+  await expect.poll(() => shown("#hud-materials-list"), { timeout: 20_000 }).toBe(plain);
+  await page.locator('[data-list="design"]').click();
+  await expect(page.locator("#hud-design-blocks .list-picture").first()).toBeVisible();
+  await expect(page.locator("#hud-palettes .design-icons .list-picture").first()).toBeVisible();
   expect(errors).toEqual([]);
 });

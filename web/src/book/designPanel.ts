@@ -35,6 +35,8 @@ export type DesignPanel = {
 
 export type DesignPanelOptions = {
   iconHtml: (blockId: string) => string;
+  /** The icon of a block in a gradient, which shows only a slice of it. */
+  sliceHtml: (blockId: string) => string;
   /** Called each time the blocks were drawn, to filter them. */
   onBlocksDrawn: () => void;
   /** Called with whether the open stamp has anything to texture. */
@@ -57,7 +59,7 @@ const MAX_OTHERS = 60;
 export type DesignPlaces = { blocks: HTMLElement; mix: HTMLElement; palettes: HTMLElement };
 
 /** The Design tab: choose a block, a palette to mix into it and the pattern that places it. */
-export function mountDesignPanel(places: DesignPlaces, { iconHtml, onBlocksDrawn, onTexturable, onTexture }: DesignPanelOptions): DesignPanel {
+export function mountDesignPanel(places: DesignPlaces, { iconHtml, sliceHtml, onBlocksDrawn, onTexturable, onTexture }: DesignPanelOptions): DesignPanel {
   const roots = [places.blocks, places.mix, places.palettes];
   places.blocks.innerHTML = `
     <h3>Block to texture</h3>
@@ -159,7 +161,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, onBlocksDrawn
     const offers = offersFor(own);
     const on = offerOn(own, offers);
     const face = ({ name, blocks, gradient }: PaletteOffer) => {
-      const icons = gradient || blocks.length <= 4 ? blocks.map(iconHtml) : [...blocks.slice(0, 3).map(iconHtml), `<small>+${blocks.length - 3}</small>`];
+      const icons = gradient ? blocks.map(sliceHtml) : blocks.length <= 4 ? blocks.map(iconHtml) : [...blocks.slice(0, 3).map(iconHtml), `<small>+${blocks.length - 3}</small>`];
       const picture = gradient ? `<span class="design-strip">${icons.map((icon) => `<span>${icon}</span>`).join("")}</span>` : `<span class="design-icons">${icons.join("")}</span>`;
       return `${picture}<span>${esc(name)}</span>`;
     };
@@ -442,7 +444,7 @@ export function mountDesignPanel(places: DesignPlaces, { iconHtml, onBlocksDrawn
         sayForgot("");
       }
       const mixBefore = item()?.texture?.mix.map(({ id }) => id).join();
-      const hadIcons = Boolean(maybe(".design-row .item-sprite"));
+      const hadIcons = Boolean(maybe(".design-row :is(.item-sprite, .list-picture)"));
       info = next;
       if (!hadIcons) drawnMix = "";
       render();

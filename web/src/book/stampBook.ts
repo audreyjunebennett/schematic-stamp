@@ -506,6 +506,8 @@ export function mountStampHud(
   { filter, onChange }: BlockVisibility = { filter: createBlockFilter(), onChange: () => {} },
   swapping: BlockSwapping = { pick: () => {}, held: () => {}, texture: () => {}, cells: () => [] },
   saving: SaveAsOptions = { onSave: async () => {}, onUndo: () => {} },
+  /** Puts a picture of a block in place of its icon in the lists. */
+  pictured: (id: string, icon: string) => string = (_, icon) => icon,
 ): StampHudHandle {
   let itemAtlas: ItemAtlas | null = null;
   let itemSheet: HTMLImageElement | null = null;
@@ -914,9 +916,7 @@ export function mountStampHud(
       : "";
     inLine.hidden = !holding.length;
     const materialRow = (row: ListRow) => {
-      const iconHtml = itemAtlas && itemAtlas.icons[row.id]
-        ? `<canvas class="item-icon" data-item-icon="${esc(row.id)}" title="${esc(row.id)}" width="${ITEM_ICON_DISPLAY}" height="${ITEM_ICON_DISPLAY}"></canvas>`
-        : `<span class="item-icon item-icon-missing" title="${esc(row.id)}"></span>`;
+      const iconHtml = listIconHtml(row.id);
       const hover = row.id === hoveredItemId ? " hovered" : "";
       const done = isDone(stamp, `m:${row.id}`) ? " done" : "";
       const count = row.count * copies;
@@ -972,6 +972,8 @@ export function mountStampHud(
       : `<span class="item-icon item-icon-missing" title="${esc(itemId)}"></span>`;
   }
 
+  const listIconHtml = (itemId: string): string => pictured(itemId, itemIconHtml(itemId));
+
   /** Every kind of block in the build with an eye for shown; clicking hides or shows them all. */
   function renderVisibility(stamp: Stamp): void {
     const list = root.querySelector("#hud-visible-list") as HTMLElement;
@@ -979,7 +981,7 @@ export function mountStampHud(
     list.innerHTML = listRows(stamp)
       .filter((row) => kinds.has(row.id))
       .map(({ id, name, count }) =>
-        `<li class="${swapClass(id)}" data-block="${esc(id)}" data-name="${esc(name)}, ${count}" role="checkbox" tabindex="0" aria-label="${esc(name)}">${itemIconHtml(id)}<span class="count">${count}</span><span class="item-name">${esc(name)}${wasHtml(id)}</span>${undoHtml(id)}${swapIcon}<span class="eye">${icon("eye", 18)}${icon("eyeOff", 18)}</span></li>`)
+        `<li class="${swapClass(id)}" data-block="${esc(id)}" data-name="${esc(name)}, ${count}" role="checkbox" tabindex="0" aria-label="${esc(name)}">${listIconHtml(id)}<span class="count">${count}</span><span class="item-name">${esc(name)}${wasHtml(id)}</span>${undoHtml(id)}${swapIcon}<span class="eye">${icon("eye", 18)}${icon("eyeOff", 18)}</span></li>`)
       .join("");
     blockFilter.apply();
     syncVisibility();
@@ -1063,7 +1065,7 @@ export function mountStampHud(
       settings
         .map((row) => {
           const done = isDone(stamp, `s:${row.label}`) ? " done" : "";
-          return `<li class="setting${done}" data-setting="${esc(row.label)}" title="Click to tick off">${itemIconHtml(row.itemId)}<span class="count">${row.count * buildsOf(stamp)}</span>${settingName(row.label)}<span class="tick" aria-hidden="true"></span></li>`;
+          return `<li class="setting${done}" data-setting="${esc(row.label)}" title="Click to tick off">${listIconHtml(row.itemId)}<span class="count">${row.count * buildsOf(stamp)}</span>${settingName(row.label)}<span class="tick" aria-hidden="true"></span></li>`;
         })
         .join("") +
       (setup.length
@@ -1650,7 +1652,7 @@ export function mountStampHud(
 
   const listsPanel = root.querySelector("#hud-materials") as HTMLElement;
   const swapPicker = mountSwapPicker(root.querySelector("#hud-swap-screen")!, listsPanel, {
-    iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
+    iconHtml: (id) => pictured(id, itemSpriteHtml(itemAtlas, id)),
     onPick: (from, to) => swapping.pick(from, to),
     onHeld: (from, held) => swapping.held(from, held),
     from: () => ({ visibility: "Visibility", shopping: "List", settings: "Block setup", design: "Design" })[currentListView()],
@@ -1661,7 +1663,8 @@ export function mountStampHud(
     mix: root.querySelector("#hud-mix .design-ui")!,
     palettes: root.querySelector("#hud-palettes .design-ui")!,
   }, {
-    iconHtml: (id) => itemSpriteHtml(itemAtlas, id),
+    iconHtml: (id) => pictured(id, itemSpriteHtml(itemAtlas, id)),
+    sliceHtml: (id) => itemSpriteHtml(itemAtlas, id),
     onBlocksDrawn: () => blockFilter.apply(),
     onTexturable(some) {
       texturable = some;

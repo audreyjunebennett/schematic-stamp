@@ -2027,6 +2027,8 @@ kbd {
 .swap-warning:empty, .swap-note:empty { display: none; }
 .swap-held { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer; }
 .swap-held input { margin: 0; accent-color: var(--gold); }
+/* Blocks as the 3D view draws them. */
+.list-picture { background: center / contain no-repeat; image-rendering: auto; }
 .item-sprite { image-rendering: pixelated; background-repeat: no-repeat; background-image: url("/mc-assets/items.png"); }
 .swap-search, .design-search, .save-form input {
   width: 100%;

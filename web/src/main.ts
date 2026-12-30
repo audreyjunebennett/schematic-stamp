@@ -57,6 +57,7 @@ import { installHotkeys, type Hotkey } from "./viewer/hotkeys";
 import { closeOpenDialog, mountAbout, mountHotkeyHelp } from "./viewer/overlays";
 import { namesShown, restoreNames, showNames } from "./viewer/buttonNames";
 import { createBlockPictures } from "./viewer/blockPicture";
+import { createListPictures } from "./viewer/listPictures";
 import { createPrettyView } from "./viewer/prettyView";
 import { isPretty } from "./viewer/daylight";
 import { bindSceneTheme, getTheme, onThemeChange, toggleTheme } from "./viewer/theme";
@@ -78,11 +79,13 @@ const view = createPrettyView(ctx.renderer, ctx.scene, ctx.camera, ctx.controls.
 /** Side of the picture in the Block panel. */
 const BLOCK_PICTURE = 84;
 const blockPictures = createBlockPictures(ctx.renderer, () => assetsReady);
+const listPictures = createListPictures(hudRoot, blockPictures, () => assetsReady?.assets ?? null);
 const camera = mountCameraToolbar(cameraRoot, ctx.camera, ctx.controls, {
   prettyOn: localStorage.getItem(PRETTY_KEY) === "on",
   onPrettyToggle(on) {
     view.toggle(on);
     paintBlockPicture();
+    listPictures.refresh();
     localStorage.setItem(PRETTY_KEY, on ? "on" : "off");
   },
   numbersOn: redstoneLabels.enabled(),
@@ -744,6 +747,7 @@ async function main(): Promise<void> {
     { filter: blockFilter, onChange: onBlocksChanged },
     { pick: pickSwap, held: holdSwap, texture: setTexture, cells: () => (loaded ? swapCells(loaded.original, sources, swaps, swapBlocks, ownTextures.get(viewingId)) : []) },
     { onSave: saveShown, onUndo: undoChanges },
+    listPictures.html,
   );
   const visibilityTab = hudRoot.querySelector<HTMLElement>("#hud-visibility")!;
   slices = mountSlicesPanel(visibilityTab, scheduleSliceRebuild);
@@ -785,6 +789,7 @@ async function reloadBlockModels(): Promise<void> {
   if (loaded) await loadModels(next.assets, loaded.volume.palette);
   assetsReady = next;
   blockPictures.forget();
+  listPictures.forget();
   swapBlocks = swapCatalog(next.assets);
   await refreshAppearance();
   before.texture.dispose();

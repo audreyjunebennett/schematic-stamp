@@ -18,12 +18,14 @@ const SHINE = 4;
 export type BlockPictures = {
   /** Draw a block over what the canvas shows; false when the icon should stay, and nothing is drawn. */
   paint(canvas: HTMLCanvasElement, state: string, pixels: number): boolean;
+  /** A new picture of a block, or null when its icon should stay. */
+  draw(state: string, pixels: number): HTMLCanvasElement | null;
   /** Draw every block anew: textures or models changed. */
   forget(): void;
 };
 
 /** Drawn plainly in the view, or too faint by themselves: the game's icon says more. */
-const ICON_IS_CLEARER = /_bed(\[|$)|_sign(\[|$)|:redstone_wire(\[|$)/;
+const ICON_IS_CLEARER = /(_bed|_sign|:redstone_wire|:bell|:tripwire|:glow_lichen|:resin_clump|:sculk_vein)(\[|$)/;
 export const hasPicture = (state: string): boolean => !ICON_IS_CLEARER.test(state);
 
 /** The parts of a block from the ground up: both halves of a door or a tall plant. */
@@ -145,17 +147,28 @@ export function createBlockPictures(renderer: THREE.WebGLRenderer, ready: () => 
     return canvas;
   }
 
+  function fit(canvas: HTMLCanvasElement, picture: HTMLCanvasElement, side: number): void {
+    const context = canvas.getContext("2d")!;
+    canvas.width = canvas.height = side;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(picture, 0, 0, side, side);
+  }
+
   return {
     paint(canvas, state, side) {
       const key = `${isPretty()} ${state}`;
       if (!drawn.has(key)) drawn.set(key, draw(state));
       const picture = drawn.get(key);
       if (!picture) return false;
-      const context = canvas.getContext("2d")!;
-      canvas.width = canvas.height = side;
-      context.imageSmoothingQuality = "high";
-      context.drawImage(picture, 0, 0, side, side);
+      fit(canvas, picture, side);
       return true;
+    },
+    draw(state, side) {
+      const picture = draw(state);
+      if (!picture) return null;
+      const canvas = document.createElement("canvas");
+      fit(canvas, picture, side);
+      return canvas;
     },
     forget: () => drawn.clear(),
   };
